@@ -270,11 +270,24 @@ pub struct PinnedAnchorRef {
 /// M2-WP2.4 / M5-A1 · 压缩免疫的宿主权威状态快照（工作计划 + 有效块锚点 + 已加载 Skill ID + 已执行编辑事实账本）。
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PinnedRuntimeState {
+    #[serde(default)]
     pub plan_compact_lines: Option<String>,
+    #[serde(default)]
     pub verified_anchors: Vec<PinnedAnchorRef>,
+    #[serde(default)]
     pub loaded_skill_ids: Vec<String>,
     /// M5-A1 · 宿主确定性记录的已完成编辑摘要（如 `docx_edit`/`propose_edit` 真实回执），防摘要 LLM 遗忘已写入数据。
+    #[serde(default)]
     pub completed_edits: Vec<String>,
+    /// AG-TASK-RESUME-FORK-01：冻结的共享口径事实（来自 WorkingPlanV1.shared_facts，上限 8 条）。
+    #[serde(default)]
+    pub shared_facts: Vec<String>,
+    /// AG-TASK-RESUME-FORK-01：已核验真实落盘存在的目标产出相对路径（上限 8 条）。
+    #[serde(default)]
+    pub disk_verified_paths: Vec<String>,
+    /// AG-TASK-RESUME-FORK-01：重启时按 BR-SYS-STATE-005 作废未保存草稿的简短提示。
+    #[serde(default)]
+    pub discarded_draft_note: Option<String>,
 }
 
 /// `[PINNED RUNTIME STATE]` 默认字符预算上限（约 550 tokens，覆盖 Plan + Skills + Anchors + Edits）。
@@ -289,6 +302,9 @@ pub fn render_pinned_runtime_state(
         && pinned.verified_anchors.is_empty()
         && pinned.loaded_skill_ids.is_empty()
         && pinned.completed_edits.is_empty()
+        && pinned.shared_facts.is_empty()
+        && pinned.disk_verified_paths.is_empty()
+        && pinned.discarded_draft_note.is_none()
     {
         return None;
     }
@@ -301,6 +317,38 @@ pub fn render_pinned_runtime_state(
         .filter(|s| !s.is_empty())
     {
         sections.push(plan.to_string());
+    }
+    if !pinned.shared_facts.is_empty() {
+        let mut fact_lines = vec!["shared_facts (frozen, keep consistent):".to_string()];
+        for fact in pinned.shared_facts.iter().take(8) {
+            let clipped: String = fact.trim().chars().take(140).collect();
+            if !clipped.is_empty() {
+                fact_lines.push(format!("  * {clipped}"));
+            }
+        }
+        if fact_lines.len() > 1 {
+            sections.push(fact_lines.join("\n"));
+        }
+    }
+    if !pinned.disk_verified_paths.is_empty() || pinned.discarded_draft_note.is_some() {
+        let mut disk_lines = Vec::new();
+        if !pinned.disk_verified_paths.is_empty() {
+            disk_lines.push("disk_verified (exists on disk, reuse — do not recreate):".to_string());
+            for path in pinned.disk_verified_paths.iter().take(8) {
+                disk_lines.push(format!("  - {path}"));
+            }
+        }
+        if let Some(note) = pinned
+            .discarded_draft_note
+            .as_deref()
+            .map(str::trim)
+            .filter(|note| !note.is_empty())
+        {
+            disk_lines.push(format!("discarded_drafts: {note}"));
+        }
+        if !disk_lines.is_empty() {
+            sections.push(disk_lines.join("\n"));
+        }
     }
     if !pinned.completed_edits.is_empty() {
         let mut edit_lines = vec!["completed_edits (host verified, do not redo):".to_string()];
@@ -789,6 +837,26 @@ mod tests {
 
     // covers: BR-AG-DATA-002
     #[test]
+    fn legacy_pinned_state_json_without_new_fields_deserializes() {
+        let empty: PinnedRuntimeState = serde_json::from_str("{}").unwrap();
+        assert!(empty.shared_facts.is_empty());
+        assert!(empty.disk_verified_paths.is_empty());
+        assert!(empty.discarded_draft_note.is_none());
+        assert!(render_pinned_runtime_state(&empty, PINNED_STATE_DEFAULT_MAX_CHARS).is_none());
+
+        let legacy: PinnedRuntimeState = serde_json::from_str(
+            r#"{"plan_compact_lines":"plan(rev=1): 旧计划","verified_anchors":[],"loaded_skill_ids":["sop/a"],"completed_edits":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.plan_compact_lines.as_deref(), Some("plan(rev=1): 旧计划"));
+        assert!(legacy.shared_facts.is_empty());
+        let rendered = render_pinned_runtime_state(&legacy, PINNED_STATE_DEFAULT_MAX_CHARS)
+            .expect("legacy render");
+        assert!(rendered.contains("旧计划"));
+        assert!(rendered.contains("loaded_skills"));
+    }
+
+    #[test]
     fn apply_compaction_summary_with_pinned_preserves_plan_anchors_and_loaded_skills() {
         let mut base = vec![
             serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_SYS"}),
@@ -815,6 +883,9 @@ mod tests {
             completed_edits: vec![
                 "Q3业务复盘.docx: docx_edit(15 ops) 核心业绩表与三项亮点已暂存".to_string(),
             ],
+            shared_facts: vec!["总预算：78.50 万元".to_string()],
+            disk_verified_paths: vec!["docs/report.md".to_string()],
+            discarded_draft_note: None,
         };
         apply_compaction_summary_with_pinned(
             &mut base,

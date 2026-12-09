@@ -615,6 +615,37 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             verified_anchors: self.st.pinned_anchors.clone(),
             loaded_skill_ids: self.st.loaded_skill_ids.clone(),
             completed_edits: self.st.completed_edits.clone(),
+            shared_facts: self
+                .st
+                .working_plan
+                .as_ref()
+                .map(|plan| plan.shared_facts.iter().take(8).cloned().collect())
+                .unwrap_or_default(),
+            disk_verified_paths: self
+                .st
+                .working_plan
+                .as_ref()
+                .and_then(|plan| {
+                    let root = self.ctx.ws_root.as_deref()?;
+                    let mut verified = Vec::new();
+                    for step in &plan.steps {
+                        for target in &step.targets {
+                            if verified.len() >= 8 {
+                                break;
+                            }
+                            if let Ok(path) =
+                                crate::workspace::resolve_in_workspace(std::path::Path::new(root), target)
+                            {
+                                if path.exists() {
+                                    verified.push(target.clone());
+                                }
+                            }
+                        }
+                    }
+                    Some(verified)
+                })
+                .unwrap_or_default(),
+            discarded_draft_note: None,
         };
         let pinned_preview = ag::compaction::render_pinned_runtime_state(
             &pinned_state,

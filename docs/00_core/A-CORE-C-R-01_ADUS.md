@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:56:00.061Z -->
+<!-- 最后生成时间：2026-12-09T17:58:45.543Z -->
 
 ### 模块编码表
 
@@ -679,7 +679,7 @@
 | BR-SYS-VERIFY-002 | VERIFY | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/services/systemRuntime.test.ts::F1-layoutAudit: 表格单元格 1.08x 紧排不误报 error，压字 (<1.0x) 仍报错；Callout 容器不与子段落双报；学术封面不误报宋体回退且正文宋体按文档去重为 1 条, src/services/systemRuntime.test.ts::F1-uiAgentBridge: docx_ude_stage 正式提交回传 postEditRevision=liveRevision+1 与 postEditContentHash 对齐，dryRun 保持 liveRevision, src/services/systemRuntime.test.ts::F1-uiAgentBridge: 已打开 BDocx 标签执行 ude_stage 时 baseContentHash 返回 edStore 逻辑哈希而非 UDE doc-v1 哈希, src/services/systemRuntime.test.ts::F2-layoutAudit: 表格 6px 微溢出不误报，真塌陷单表仅报 1 条 error 不刷子格，非溢出表内单格超宽仍报，且表元短文豁免 orphan_line, src/services/systemRuntime.test.ts::F3-pageGeometry: 锚定 .rm-page-gap-gutter 物理边界，短内容封面页返回完整 A4 页高而非 212px 扁条, src/services/systemRuntime.test.ts::collectUiSnapshot 读取工作台投影、标签与纯本地视图辅助态且不写盘, src/services/systemRuntime.test.ts::内置宿主按 dom-pages > docx > flow 优先级注册，且幂等不重复 |
 | BR-SYS-DATA-012 | DATA | PRV-VIEW, ED-EDIT | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src-tauri/src/prv/mod.rs::backend_format_capabilities_are_single_source, src/components/ed/EditorControls.test.tsx::FORMAT-CATALOG-01：宿主判定以会话格式优先、扩展名回退，非 rich_doc 会话不归富文本宿主装载, src/components/ed/EditorCore.test.tsx::FORMAT-CATALOG-01：html_file 会话不被隐藏的 TipTap 装载（无第二份投影），rich_doc 会话正常装载, src/services/systemRuntime.test.ts::格式表自身不变量：扩展名唯一、可编辑必有宿主、不支持必有提示、导出目标均已登记, src/services/systemRuntime.test.ts::格式表自身不变量：扩展名唯一、可编辑必有宿主、不支持必有提示、导出目标均已登记, src/services/systemRuntime.test.ts::草稿后缀与清单登记覆盖只读默认, src/services/systemRuntime.test.ts::预览分流与可编辑计数共用同一张表, src/services/systemRuntime.test.ts::默认打开表面与既有行为逐项一致（防漂移） |
 | BR-SYS-STATE-007 | STATE | AG-TURN, IPC-CALL | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/capability_runtime.rs::owned_port_cancel_and_timeout_preserve_late_real_proposal_without_replay_or_terminal_rewrite, src-tauri/src/ag/tool_exec.rs::read_deadline_cancellation_and_late_results_do_not_become_success, src-tauri/src/ag/turn.rs::clarification_is_non_terminal_and_cancelable, src-tauri/src/ag/turn.rs::tool_and_decision_paths_resume_assembling_without_completing, src-tauri/src/ag/turn_control.rs::bounded_async_wait_handles_ready_timeout_disconnect_and_notify_cancel, src-tauri/src/ag/turn_control.rs::cancelling_parked_clarification_removes_resume_identity_and_returns_task_run, src-tauri/src/ag/turn_control.rs::clarification_keeps_a_monotonic_edit_target_set_without_creating_task_run, src-tauri/src/ag/turn_control.rs::clarification_resume_claims_same_turn_once_and_rejects_identity_drift, src-tauri/src/ag/turn_control.rs::simple_clarification_resumes_same_turn_without_task_run, src-tauri/src/ag/turn_events.rs::append_only_sequence_filters_internal_events_and_freezes_after_terminal, src-tauri/src/ag/turn_runtime.rs::context_response_rejects_wrong_identity_duplicate_cancelled_and_late_delivery, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_duplicate_tool_identity_never_reexecutes_or_partially_runs_batch, src/components/ag/AgentUI.test.tsx::clears only matching request identity and never a replacement action object, src/components/ag/AgentUI.test.tsx::does not leak old errors into the new request and permits a failed request retry, src/components/ag/AgentUI.test.tsx::keeps successor request and action when the old submission finishes, src/components/ag/AgentUI.test.tsx::writes a delayed resource receipt only to the originating session, src/components/ag/AgentUI.test.tsx::确认建档清空 pendingDecision 且仅剩异步 DiffCard 或回合已终态时，不锁死 Composer, src/components/ag/AgentUI.test.tsx::长资源操作清单放入独立滚动区，操作按钮保持在卡片底部, src/services/agRuntime.test.ts::bounds decision submission and does not replay or resume after a late response, src/services/agRuntime.test.ts::context requests cannot cross session or survive a terminal event, src/services/agRuntime.test.ts::does not clear another request or action on a late resolved and terminal event, src/services/agRuntime.test.ts::does not resume into another workspace when a decision response arrives late, src/services/agRuntime.test.ts::marks continuation failure after committed resolution instead of reporting an unsubmitted decision, src/services/agRuntime.test.ts::releases the submission lock after rejection without discarding the pending request, src/services/agRuntime.test.ts::serializes a decision submission and preserves A to B across a session switch, src/services/agRuntime.test.ts::启动错误单独持久化，保持未完成且不进入下轮模型历史, src/services/agRuntime.test.ts::旧错误缓存从原事件恢复失败正文，去重且忽略跨回合及终态后片段，不恢复执行权, src/services/agRuntime.test.ts::重启将 failure 恢复到未完成提示，保持 assistant 正文原样且不自动续跑 |
-| BR-SYS-STATE-008 | STATE | AG-TURN, DE-DIFF | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/plan_tools.rs::update_plan_validates_tracks_revisions_and_projects_route_steps, src-tauri/src/ag/task.rs::decision_cancel_is_idempotent_and_rejects_conflicting_outcome, src-tauri/src/ag/task.rs::decision_request_drives_waiting_confirm_and_resolution, src-tauri/src/ag/task.rs::new_goal_interrupts_non_terminal_task_run_before_reprojection, src-tauri/src/ag/task.rs::partial_turn_keeps_task_run_active, src-tauri/src/ag/task.rs::resume_allows_verified_anchors_without_preview_chunks, src-tauri/src/ag/task.rs::route_projection_boundary_keeps_simple_turns_empty, src-tauri/src/ag/task.rs::scope_decision_appends_frozen_targets_only_on_confirm, src-tauri/src/ag/task.rs::simple_turn_inputs_do_not_persist_task_run, src-tauri/src/ag/task.rs::stale_active_runs_become_interrupted_on_startup, src-tauri/src/ag/task.rs::task_level_product_rejects_implicit_reuse_and_creates_after_terminal, src-tauri/src/ag/task.rs::turn_cancellation_resolves_pending_decision_request, src-tauri/src/ag/task.rs::turn_links_to_task_run, src-tauri/src/ag/task.rs::verified_anchors_are_scoped_deduped_and_capped, src-tauri/src/ag/task_runtime.rs::create_empty_docx_decision_confirm_authorizes_target_for_immediate_docx_edit, src-tauri/src/ag/task_runtime.rs::scope_decision_route_freezes_normalized_existing_workspace_targets, src-tauri/src/ag/task_runtime.rs::started_turn_failure_settles_task_run, src-tauri/src/ag/turn_control.rs::simple_clarification_resumes_same_turn_without_task_run, src/components/ag/AgentUI.test.tsx::TaskRunDock 在存在 update_plan 结构化步骤时按计划步骤（6/6）计进度，不与工具调用数（15）混算, src/components/ag/AgentUI.test.tsx::Wave 3 F4：当 run.candidateSteps 被空路线清空时，TaskRunDock 从 taskPlans 兜底展示 6/6 而非 24/24, src/components/ag/AgentUI.test.tsx::Wave 5 F6：非计划任务已完成时即使存在自愈恢复的失败工具步或残留候选步，终态进度收敛为 100% 且保留明细状态, src/components/ag/AgentUI.test.tsx::labels automatic decision continuation as core evidence rather than a user click, src/services/agRuntime.test.ts::attaches a continuation message to the active TaskRun, src/services/agRuntime.test.ts::auto-continues a partial TaskRun without a diff acceptance or user continue, src/services/agRuntime.test.ts::blocks manual startTurn while a decision is pending, src/services/agRuntime.test.ts::confirm resumes the parked AgentTurn, src/services/agRuntime.test.ts::createEmpty docx confirmation opens blank docx, updates activeTarget, and resumes ag_start_turn ready for docx_edit, src/services/agRuntime.test.ts::does not fabricate continuation turns for historical decisions, src/services/agRuntime.test.ts::fetches session task runs and hydrates store, src/services/agRuntime.test.ts::keeps previous projection when query fails, src/services/agRuntime.test.ts::parks a pending decision as a nonterminal wait, src/services/agRuntime.test.ts::projects task plans per session, src/services/agRuntime.test.ts::refreshes session plans from latest run, src/services/agRuntime.test.ts::resolves a historical pending decision without fabricating an AgentTurn, src/services/agRuntime.test.ts::resumes the original turn identity and clears the decision on resolution, src/services/agRuntime.test.ts::serializes a decision submission and preserves A to B across a session switch, src/services/deRuntime.test.ts::background pending 卡（无 LogicalState 基准）不参与失效, src/services/deRuntime.test.ts::不同文档的 pending 卡互不影响, src/services/deRuntime.test.ts::后续 Proposal 基准推进使同文档旧 pending 卡失效（document_revision_advanced）, src/services/deRuntime.test.ts::并行同基准 pending 卡不失效（不构成基准推进） |
+| BR-SYS-STATE-008 | STATE | AG-TURN, DE-DIFF | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/plan_tools.rs::update_plan_validates_tracks_revisions_and_projects_route_steps, src-tauri/src/ag/task.rs::decision_cancel_is_idempotent_and_rejects_conflicting_outcome, src-tauri/src/ag/task.rs::decision_request_drives_waiting_confirm_and_resolution, src-tauri/src/ag/task.rs::new_goal_interrupts_non_terminal_task_run_before_reprojection, src-tauri/src/ag/task.rs::partial_turn_keeps_task_run_active, src-tauri/src/ag/task.rs::resume_allows_verified_anchors_without_preview_chunks, src-tauri/src/ag/task.rs::route_projection_boundary_keeps_simple_turns_empty, src-tauri/src/ag/task.rs::scope_decision_appends_frozen_targets_only_on_confirm, src-tauri/src/ag/task.rs::simple_turn_inputs_do_not_persist_task_run, src-tauri/src/ag/task.rs::stale_active_runs_become_interrupted_on_startup, src-tauri/src/ag/task.rs::task_level_product_rejects_implicit_reuse_and_creates_after_terminal, src-tauri/src/ag/task.rs::turn_cancellation_resolves_pending_decision_request, src-tauri/src/ag/task.rs::turn_links_to_task_run, src-tauri/src/ag/task.rs::verified_anchors_are_scoped_deduped_and_capped, src-tauri/src/ag/task_runtime.rs::create_empty_docx_decision_confirm_authorizes_target_for_immediate_docx_edit, src-tauri/src/ag/task_runtime.rs::scope_decision_route_freezes_normalized_existing_workspace_targets, src-tauri/src/ag/task_runtime.rs::started_turn_failure_settles_task_run, src-tauri/src/ag/turn_control.rs::simple_clarification_resumes_same_turn_without_task_run, src/components/ag/AgentUI.test.tsx::TaskRunDock 在存在 update_plan 结构化步骤时按计划步骤（6/6）计进度，不与工具调用数（15）混算, src/components/ag/AgentUI.test.tsx::Wave 3 F4：当 run.candidateSteps 被空路线清空时，TaskRunDock 从 taskPlans 兜底展示 6/6 而非 24/24, src/components/ag/AgentUI.test.tsx::Wave 5 F6：非计划任务已完成时即使存在自愈恢复的失败工具步或残留候选步，终态进度收敛为 100% 且保留明细状态, src/components/ag/AgentUI.test.tsx::labels automatic decision continuation as core evidence rather than a user click, src/components/ag/AgentUI.test.tsx::renders an explicit resume button, passes taskRunId, and never auto-resumes on mount, src/services/agRuntime.test.ts::attaches a continuation message to the active TaskRun, src/services/agRuntime.test.ts::auto-continues a partial TaskRun without a diff acceptance or user continue, src/services/agRuntime.test.ts::blocks manual startTurn while a decision is pending, src/services/agRuntime.test.ts::confirm resumes the parked AgentTurn, src/services/agRuntime.test.ts::createEmpty docx confirmation opens blank docx, updates activeTarget, and resumes ag_start_turn ready for docx_edit, src/services/agRuntime.test.ts::does not fabricate continuation turns for historical decisions, src/services/agRuntime.test.ts::fetches session task runs and hydrates store, src/services/agRuntime.test.ts::keeps previous projection when query fails, src/services/agRuntime.test.ts::parks a pending decision as a nonterminal wait, src/services/agRuntime.test.ts::projects task plans per session, src/services/agRuntime.test.ts::refreshes session plans from latest run, src/services/agRuntime.test.ts::resolves a historical pending decision without fabricating an AgentTurn, src/services/agRuntime.test.ts::resumes the original turn identity and clears the decision on resolution, src/services/agRuntime.test.ts::serializes a decision submission and preserves A to B across a session switch, src/services/deRuntime.test.ts::background pending 卡（无 LogicalState 基准）不参与失效, src/services/deRuntime.test.ts::不同文档的 pending 卡互不影响, src/services/deRuntime.test.ts::后续 Proposal 基准推进使同文档旧 pending 卡失效（document_revision_advanced）, src/services/deRuntime.test.ts::并行同基准 pending 卡不失效（不构成基准推进） |
 | BR-SYS-DATA-007 | DATA | REF-INJECT, AST-MEMORY | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ast/store.rs::manageable_listing_serves_explicit_selection, src-tauri/src/reference/context.rs::file_external_content_is_capped, src-tauri/src/reference/context.rs::file_payload_injects_external_content_when_read, src-tauri/src/reference/context.rs::file_payload_without_content_stays_metadata_only, src/services/referencePayload.test.ts::constructs memory reference and routes through insert bus, src/services/referencePayload.test.ts::keeps external read content on file reference (data-only) |
 | BR-SYS-DATA-008 | DATA | AG-TURN, AG-TOOL, ED-EDIT, DE-DIFF | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/tool_exec.rs::evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools, src-tauri/src/ag/turn_runtime.rs::agent_context_facts_fail_closed_on_logical_state_drift, src-tauri/src/ag/turn_runtime.rs::context_v2_preview_facts_are_derived_and_bounded, src-tauri/src/ag/turn_runtime.rs::context_v2_strict_identity_availability_and_version_dispatch, src/services/agRuntime.test.ts::freezes LogicalState session facts, explicit selection, and proposal state without document body, src/services/agRuntime.test.ts::projects previewed cards as facts and omits queued previews |
 | BR-SYS-DATA-002 | DATA | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/types/mod.rs::diff_projection_serializes_complete_shared_contract, src-tauri/src/types/mod.rs::diff_status_enum_set_is_single_source, src-tauri/src/types/mod.rs::reference_payload_file_serde_roundtrip, src-tauri/src/types/mod.rs::reference_payload_serde_roundtrip, src-tauri/src/types/mod.rs::shared_structs_serde_roundtrip |
@@ -2176,6 +2176,19 @@
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-395 | QUERY | BR-ED-DATA-004 | src/services/edLocate.ts | 892 | - |
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-405 | EFFECT | BR-ED-DATA-004 | src/services/edLocate.ts | 911 | - |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-396 | QUERY | BR-ED-DATA-004 | src/services/edLocate.ts | 925 | - |
+| UTIL-ED-ED-EDIT-312 | UTIL | [] | src/services/edObjectActions.ts | 69 | - |
+| UTIL-ED-ED-EDIT-313 | UTIL | [] | src/services/edObjectActions.ts | 81 | - |
+| UTIL-ED-ED-EDIT-314 | UTIL | [] | src/services/edObjectActions.ts | 99 | - |
+| UTIL-ED-ED-EDIT-315 | UTIL | [] | src/services/edObjectActions.ts | 118 | - |
+| UTIL-ED-ED-EDIT-316 | UTIL | [] | src/services/edObjectActions.ts | 137 | - |
+| UTIL-ED-ED-EDIT-317 | UTIL | [] | src/services/edObjectActions.ts | 153 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-428 | QUERY | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 14 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-464 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 29 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-465 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 56 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-466 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 72 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-467 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 88 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-468 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 121 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-469 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 172 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-180, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-180 | EFFECT | BR-CORE-STATE-001, BR-DE-DATA-001 term_ref: TERM-DE-001, TERM-ED-001 | src/services/edRichDocDiffRuntime.ts | 9 | DE-DIFF |
 | UTIL-ED-ED-EDIT-179 | UTIL | [] | src/services/edService.ts | 259 | - |
 | UTIL-ED-ED-EDIT-180 | UTIL | [] | src/services/edService.ts | 272 | - |
@@ -2241,10 +2254,26 @@
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-424 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 680 | - |
 | BR-ED-DATA-007-QUERY-ED-ED-EDIT-411 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 729 | - |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-425 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 776 | - |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 417 | DE-DIFF |
-| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 465 | DE-DIFF |
+| UTIL-ED-ED-EDIT-318 | UTIL | [] | src/services/edTableOps.ts | 85 | - |
+| UTIL-ED-ED-EDIT-319 | UTIL | [] | src/services/edTableOps.ts | 130 | - |
+| UTIL-ED-ED-EDIT-320 | UTIL | [] | src/services/edTableOps.ts | 246 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-429 | QUERY | BR-ED-DATA-007 | src/services/edTableOps.ts | 265 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-430 | QUERY | BR-ED-DATA-007 | src/services/edTableOps.ts | 279 | - |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 457 | DE-DIFF |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 505 | DE-DIFF |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-470 | EFFECT | BR-ED-DATA-007 | src/services/edTableOps.ts | 546 | - |
+| UTIL-ED-ED-EDIT-321 | UTIL | [] | src/services/edTableOps.ts | 565 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 term_ref: TERM-ED-019, TERM-ED-021, TERM-ED-022 | src/services/edUdeBridge.ts | 43 | - |
 | BR-CORE-STATE-001-QUERY-ED-ED-EDIT-387 | QUERY | BR-CORE-STATE-001 | src/services/edUdeBridge.ts | 67 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-471 | EFFECT | BR-CORE-STATE-001 | src/services/edUdeBridge.ts | 88 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-431 | QUERY | BR-ED-DATA-005 | src/services/edUdeBridge.ts | 119 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-432 | QUERY | BR-ED-DATA-005 | src/services/edUdeBridge.ts | 132 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-433 | QUERY | BR-ED-DATA-005 | src/services/edUdeBridge.ts | 145 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-436 | QUERY | BR-ED-DATA-003 | src/services/edUdeBridge.ts | 159 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-434 | QUERY | BR-ED-DATA-005 | src/services/edUdeBridge.ts | 216 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-435 | QUERY | BR-ED-DATA-005 | src/services/edUdeBridge.ts | 234 | - |
+| BR-ED-DATA-003-API-ED-ED-EDIT-360 | API | BR-ED-DATA-003 | src/services/edUdeBridge.ts | 260 | - |
+| BR-ED-DATA-001-QUERY-ED-ED-EDIT-437 | QUERY | BR-ED-DATA-001 | src/services/edUdeBridge.ts | 597 | - |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 375 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 398 | - |
 | BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 424 | - |
@@ -3558,6 +3587,7 @@
 | BR-CORE-STATE-001-API-ED-ED-EDIT-346 | API | ED-EDIT | src/services/edSessionAdapter.ts | 111 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146 | EFFECT | ED-EDIT | src/services/edUdeBridge.ts | 43 |
 | BR-CORE-STATE-001-QUERY-ED-ED-EDIT-387 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 67 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-471 | EFFECT | ED-EDIT | src/services/edUdeBridge.ts | 88 |
 | BR-CORE-STATE-001-EFFECT-DE-DE-DIFF-005 | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE | src-tauri/src/de/routes.rs | 650 |
 
 #### BR-CORE-STATE-002
@@ -3958,6 +3988,7 @@
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 653 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 694 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 785 |
+| BR-ED-DATA-001-QUERY-ED-ED-EDIT-437 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 597 |
 | BR-AG-DATA-003-RB-AG-AG-TOOL-016, BR-ED-DATA-001-RB-AG-AG-TOOL-016, BR-DE-DATA-001-RB-AG-AG-TOOL-016 | RB | AG-TOOL | src-tauri/src/ag/block_ops.rs | 501 |
 | BR-SYS-DATA-006-GUARD-AG-AG-TOOL-004, BR-ED-DATA-001-GUARD-AG-AG-TOOL-004, BR-ED-DATA-003-GUARD-AG-AG-TOOL-004 | GUARD | AG-TOOL | src-tauri/src/ag/edit_image_runtime.rs | 8 |
 
@@ -4071,8 +4102,17 @@
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 653 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 694 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 785 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-428 | QUERY | ED-EDIT | src/services/edObjectCommands.ts | 14 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-464 | EFFECT | ED-EDIT | src/services/edObjectCommands.ts | 29 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-465 | EFFECT | ED-EDIT | src/services/edObjectCommands.ts | 56 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-466 | EFFECT | ED-EDIT | src/services/edObjectCommands.ts | 72 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-467 | EFFECT | ED-EDIT | src/services/edObjectCommands.ts | 88 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-468 | EFFECT | ED-EDIT | src/services/edObjectCommands.ts | 121 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-469 | EFFECT | ED-EDIT | src/services/edObjectCommands.ts | 172 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 1046 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | ED-EDIT, DE-DIFF | src/services/edService.ts | 1618 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-436 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 159 |
+| BR-ED-DATA-003-API-ED-ED-EDIT-360 | API | ED-EDIT | src/services/edUdeBridge.ts | 260 |
 
 #### BR-ED-DATA-003 term_ref: TERM-DOC-006
 
@@ -4183,6 +4223,11 @@
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-427 | QUERY | ED-EDIT | src/services/edStyleOps.ts | 401 |
 | BR-ED-DATA-005-EFFECT-ED-ED-EDIT-463 | EFFECT | ED-EDIT | src/services/edStyleOps.ts | 418 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-431 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 119 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-432 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 132 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-433 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 145 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-434 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 216 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-435 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 234 |
 
 #### BR-ED-DATA-005 term_ref: TERM-ED-006
 
@@ -4229,6 +4274,9 @@
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-424 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 680 |
 | BR-ED-DATA-007-QUERY-ED-ED-EDIT-411 | QUERY | ED-EDIT | src/services/edTableActions.ts | 729 |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-425 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 776 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-429 | QUERY | ED-EDIT | src/services/edTableOps.ts | 265 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-430 | QUERY | ED-EDIT | src/services/edTableOps.ts | 279 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-470 | EFFECT | ED-EDIT | src/services/edTableOps.ts | 546 |
 
 #### BR-ED-DATA-007 term_ref: TERM-ED-001
 
@@ -4242,8 +4290,8 @@
 | --- | --- | --- | --- | --- |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-019 | RB | ED-EDIT | src/components/ed/TableMoveControls.tsx | 78 |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | ED-EDIT | src/components/ed/extensions/TableCellShading.ts | 37 |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 417 |
-| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 465 |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 457 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 505 |
 | BR-ED-DATA-007-GUARD-AG-AG-TOOL-018 | GUARD | AG-TOOL, DE-DIFF, ED-EDIT | src-tauri/src/ag/edit_table_runtime.rs | 8 |
 
 #### BR-ED-DATA-008
@@ -5746,8 +5794,8 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | ED-EDIT | src/components/ed/extensions/TableCellShading.ts | 37 |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 417 |
-| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 465 |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 457 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 505 |
 
 #### TERM-DOC-006
 
@@ -5944,20 +5992,20 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2340。
+动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2341。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 397 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 64 | 1156 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
+| SYS | critical | 64 | 1157 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
 | WS | critical | 30 | 545 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
 | ED | critical | 50 | 1141 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
-| DE | critical | 27 | 619 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1164 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
+| DE | critical | 27 | 620 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
+| AG | critical | 101 | 1165 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
-| REF | high | 13 | 309 | component:1, service:2, unit:10 | 1/1 → 1 |
+| REF | high | 13 | 310 | component:1, service:2, unit:10 | 1/1 → 1 |
 | AST | high | 10 | 57 | component:1, unit:9 | 1/1 → 1 |
 | KB | high | 4 | 23 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
@@ -6510,6 +6558,16 @@
 | UTIL-ED-ED-EDIT-309 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-310 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-311 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-312 | src/services/edObjectActions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-313 | src/services/edObjectActions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-314 | src/services/edObjectActions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-315 | src/services/edObjectActions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-316 | src/services/edObjectActions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-317 | src/services/edObjectActions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-318 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-319 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-320 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-321 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

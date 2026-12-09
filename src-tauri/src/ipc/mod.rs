@@ -157,6 +157,9 @@ pub enum AgTurnEventPayload {
         revision: u64,
         summary: String,
         steps: Vec<Value>,
+        /// AG-TASK-RESUME-FORK-01：结构化工作计划的共享口径（向后兼容，旧事件缺省为空）。
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        shared_facts: Vec<String>,
     },
     /// 模型请求工具调用（SM-AG-02 激活）。
     ToolRequest {

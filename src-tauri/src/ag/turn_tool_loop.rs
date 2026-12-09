@@ -249,6 +249,7 @@ fn apply_model_control(
                 .cloned()
                 .map(serde_json::Value::String)
                 .collect(),
+            shared_facts: Vec::new(),
         },
     )?;
     Ok(next)

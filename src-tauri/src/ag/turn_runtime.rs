@@ -1671,8 +1671,9 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
                     let chunk_count = ag::task::preview_chunk_count(&conn, &resumed);
                     // AG-SESSION-INFINITY-01 §2.5 · 确定性续跑包：仅用户显式点击「继续任务」进入此处，
                     // 严守 BR-SYS-STATE-008（重启只标 interrupted，绝不自动执行）。
-                    let resume_sections = ag::task::build_resume_sections(
+                    let resume_sections = ag::task::build_resume_sections_with_disk_check(
                         &conn,
+                        Some(std::path::Path::new(&ws.root_path)),
                         &ws.workspace_id,
                         &session_id,
                         &resumed,

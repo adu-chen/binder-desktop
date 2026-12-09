@@ -1,0 +1,46 @@
+{
+  "id": "AG-TASK-RESUME-FORK-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单 AG-TASK-RESUME-FORK-01；并批准追加 src-tauri/src/ipc/mod.rs（RouteUpdated.sharedFacts 向后兼容字段）与编译器强制同步的 turn_tool_loop.rs 构造点。",
+  "issue_trace": ".governance/issues/AG-TASK-RESUME-FORK-01.md",
+  "scope_reason": "修复任务中断续跑五断层：计划事件流权威投影、放宽续跑门禁、冻结态刷新、磁盘现实对账、Fork 尾部回合继承。",
+  "allowed_files": [
+    "src-tauri/src/ag/compaction.rs",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/history_routes.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_loop_budget.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src/components/ag/TaskRunDock.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    ".governance/issues/AG-TASK-RESUME-FORK-01.md",
+    ".governance/scopes/AG-TASK-RESUME-FORK-01.json",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/db/**",
+    "src-tauri/src/ast/**",
+    "src-tauri/src/doc/**",
+    "src/components/ed/**",
+    "src/docxEngine/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "外部并发改动（ED 服务文件、AST 记忆文档与代码）导致 worktree ownership 红；本单不代签，按各自 Scope 收口。",
+    "NFR/审计：本单验收仅 ag:: 测试与前端两个套件；ADUS 已按最终工作树刷新。",
+    "turn_tool_loop.rs 为 ipc RouteUpdated 新字段的编译器强制同步构造点，已随本单登记。"
+  ]
+}

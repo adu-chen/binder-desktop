@@ -3405,3 +3405,68 @@ describe("Agent 独立悬浮窗口与会话打开态对齐", () => {
     expect(resolveAgentFloatSize(280)).toEqual({ width: 360, height: 270 });
   });
 });
+
+describe("AG-TASK-RESUME-FORK-01 · 中断任务显式续跑", () => {
+  // covers: BR-SYS-STATE-008
+  it("renders an explicit resume button, passes taskRunId, and never auto-resumes on mount", async () => {
+    const sessionId = agStore.newSession();
+    agStore.hydrateSessionTaskRuns(sessionId, [
+      {
+        taskRunId: "task-resume-1",
+        throughSeq: 2,
+        goal: "完善 Q3 报告",
+        status: "interrupted",
+        currentRouteRevision: 1,
+        observedSteps: [
+          {
+            stepId: "s1",
+            kind: "read",
+            label: "读取报告",
+            status: "completed",
+            dependsOn: [],
+            sourceEventId: "e1",
+            sourceEventSeq: 1,
+          },
+        ],
+        candidateSteps: [
+          {
+            stepId: "s2",
+            kind: "edit",
+            label: "改写第二章",
+            status: "candidate",
+            dependsOn: [],
+            sourceEventId: "e2",
+            sourceEventSeq: 2,
+          },
+        ],
+        waitingOn: [],
+        sourceTurnIds: ["turn-resume"],
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ]);
+    agStore.pushMessage(sessionId, {
+      id: "u-resume",
+      role: "user",
+      content: "完善 Q3 报告",
+      turnId: "turn-resume",
+      turnStatus: "draft",
+      taskRunId: "task-resume-1",
+      restartInterrupted: true,
+    } as Parameters<typeof agStore.pushMessage>[1]);
+
+    agServiceMock.startTurn.mockResolvedValue(undefined);
+    render(<TaskRunDock />);
+    expect(agServiceMock.startTurn).not.toHaveBeenCalled();
+    const button = screen.getByRole("button", { name: /继续未完成任务（已完成 1\/2 步）/ });
+    fireEvent.click(button);
+    await waitFor(() => expect(agServiceMock.startTurn).toHaveBeenCalledTimes(1));
+    const [, options] = agServiceMock.startTurn.mock.calls[0] as [string, Record<string, unknown>];
+    expect(options).toMatchObject({
+      autoContinue: true,
+      internalContinuation: true,
+      targetSessionId: sessionId,
+      continuation: { taskRunId: "task-resume-1" },
+    });
+  });
+});

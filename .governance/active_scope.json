@@ -1,11 +1,9 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": "AG-SESSION-COMPACT-LLM-01",
-  "active_scope_file": ".governance/scopes/AG-SESSION-COMPACT-LLM-01.json",
-  "parallel_scope_ids": [
-    "GOV-ANCHOR-ALIGN-01"
-  ],
+  "active_scope_id": "AG-TASK-RESUME-FORK-01",
+  "active_scope_file": ".governance/scopes/AG-TASK-RESUME-FORK-01.json",
+  "parallel_scope_ids": [],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "主 Scope：AG-SESSION-COMPACT-LLM-01（手动整理压缩 LLM 增量摘要）。"
+  "note": "主 Scope：AG-TASK-RESUME-FORK-01（中断续跑/冻结态/Fork 尾部继承）。"
 }

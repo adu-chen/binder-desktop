@@ -306,35 +306,49 @@ fn collect_compaction_facts(
             completed_turns += 1;
         }
     }
-    let pending_steps: Vec<String> = conn
-        .query_row(
-            "SELECT plan_id FROM task_plans WHERE task_run_id IN \
-             (SELECT task_run_id FROM task_runs WHERE workspace_id=?1 AND session_id=?2) \
-             ORDER BY updated_at DESC LIMIT 1",
-            rusqlite::params![workspace_id, session_id],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()
-        .map(|plan_id| {
-            let mut stmt = conn
-                .prepare("SELECT seq,label,status FROM task_plan_steps WHERE plan_id=?1 AND status!='completed' ORDER BY seq ASC")
-                .ok();
-            match stmt.as_mut() {
-                Some(stmt) => stmt
-                    .query_map(rusqlite::params![plan_id], |row| {
-                        Ok(format!(
-                            "{}. {} [{}]",
-                            row.get::<_, i64>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?
-                        ))
-                    })
-                    .map(|rows| rows.flatten().collect())
-                    .unwrap_or_default(),
-                None => Vec::new(),
-            }
-        })
-        .unwrap_or_default();
+    let pending_steps: Vec<String> = match ag::task::extract_latest_working_plan(
+        conn,
+        workspace_id,
+        session_id,
+        None,
+    )
+    .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?
+    {
+        Some(plan) if !plan.unfinished_steps().is_empty() => plan
+            .unfinished_steps()
+            .iter()
+            .map(|step| step.to_string())
+            .collect(),
+        _ => conn
+            .query_row(
+                "SELECT plan_id FROM task_plans WHERE task_run_id IN \
+                 (SELECT task_run_id FROM task_runs WHERE workspace_id=?1 AND session_id=?2) \
+                 ORDER BY updated_at DESC LIMIT 1",
+                rusqlite::params![workspace_id, session_id],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+            .map(|plan_id| {
+                let mut stmt = conn
+                    .prepare("SELECT seq,label,status FROM task_plan_steps WHERE plan_id=?1 AND status!='completed' ORDER BY seq ASC")
+                    .ok();
+                match stmt.as_mut() {
+                    Some(stmt) => stmt
+                        .query_map(rusqlite::params![plan_id], |row| {
+                            Ok(format!(
+                                "{}. {} [{}]",
+                                row.get::<_, i64>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?
+                            ))
+                        })
+                        .map(|rows| rows.flatten().collect())
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                }
+            })
+            .unwrap_or_default(),
+    };
     let accepted_diffs: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM pending_diffs WHERE workspace_id=?1 AND chat_session_id=?2 AND status IN ('pending','accepted')",
@@ -645,14 +659,11 @@ pub(crate) async fn ag_compact_session(
         .map(|record| record.compaction_count)
         .unwrap_or(0)
         + 1;
-    let record = ag::history::AgentSessionCheckpointRecord {
+    let mut record = ag::history::AgentSessionCheckpointRecord {
         session_id: session_id.clone(),
         workspace_id: ws.workspace_id.clone(),
         summary_md: summary.clone(),
-        pinned_state_json: checkpoint
-            .as_ref()
-            .map(|record| record.pinned_state_json.clone())
-            .unwrap_or_else(|| "{}".to_string()),
+        pinned_state_json: String::new(),
         covered_through_turn_id: selection.covered_through_turn_id.clone(),
         observed_tokens_per_kchars: checkpoint
             .as_ref()
@@ -665,6 +676,15 @@ pub(crate) async fn ag_compact_session(
     };
     {
         let conn = lock_db(&state)?;
+        let pinned = ag::task::collect_pinned_runtime_state(
+            &conn,
+            std::path::Path::new(&ws.root_path),
+            &ws.workspace_id,
+            &session_id,
+        )
+        .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?;
+        record.pinned_state_json =
+            serde_json::to_string(&pinned).unwrap_or_else(|_| "{}".to_string());
         ag::history::upsert_session_checkpoint(&conn, &record)
             .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?;
     }
@@ -757,10 +777,16 @@ pub(crate) fn route_compact_session(
         session_id: session_id.clone(),
         workspace_id: ws.workspace_id.clone(),
         summary_md: summary.clone(),
-        pinned_state_json: checkpoint
-            .as_ref()
-            .map(|c| c.pinned_state_json.clone())
-            .unwrap_or_else(|| "{}".to_string()),
+        pinned_state_json: serde_json::to_string(
+            &ag::task::collect_pinned_runtime_state(
+                &conn,
+                std::path::Path::new(&ws.root_path),
+                &ws.workspace_id,
+                &session_id,
+            )
+            .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?,
+        )
+        .unwrap_or_else(|_| "{}".to_string()),
         covered_through_turn_id: selection.covered_through_turn_id.clone(),
         observed_tokens_per_kchars: checkpoint.as_ref().and_then(|c| c.observed_tokens_per_kchars),
         compaction_count,
@@ -779,6 +805,18 @@ pub(crate) fn route_compact_session(
         "mode": "deterministic_fallback",
         "preservedTailTurns": selection.preserved_tail_turns,
     }))
+}
+
+/// Fork 摘要合成：父检查点旧摘要 + 未压缩尾部回合增量合并；尾部为空时复用旧摘要。
+fn compose_fork_summary(
+    prior_summary: Option<&str>,
+    tail_turns: &[ag::history::AgentTurnRecord],
+    facts: &CompactionFacts,
+) -> String {
+    if tail_turns.is_empty() {
+        return prior_summary.unwrap_or("").to_string();
+    }
+    deterministic_summary(prior_summary, tail_turns, facts)
 }
 
 /**
@@ -810,15 +848,24 @@ pub(crate) fn route_fork_session(
     let forked_from_turn_id = latest_turn_id(&conn, &ws.workspace_id, &source_id)?;
     let checkpoint = ag::history::load_session_checkpoint(&conn, &ws.workspace_id, &source_id)
         .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?;
-    let summary = match checkpoint.as_ref() {
-        Some(cp) => cp.summary_md.clone(),
-        None => {
-            let turns = ag::history::list_turns(&conn, &ws.workspace_id, &source_id)
-                .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?;
-            let facts =
-                collect_compaction_facts(&conn, &ws.workspace_id, &source_id, &turns)?;
-            deterministic_summary(None, &turns, &facts)
-        }
+    let turns = ag::history::list_turns(&conn, &ws.workspace_id, &source_id)
+        .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?;
+    let covered_through = checkpoint
+        .as_ref()
+        .and_then(|record| record.covered_through_turn_id.as_deref());
+    let tail_turns: Vec<ag::history::AgentTurnRecord> = match covered_through
+        .and_then(|covered| turns.iter().rposition(|turn| turn.turn_id == covered))
+    {
+        Some(index) => turns.iter().skip(index + 1).cloned().collect(),
+        None => turns.clone(),
+    };
+    let summary = {
+        let facts = collect_compaction_facts(&conn, &ws.workspace_id, &source_id, &tail_turns)?;
+        compose_fork_summary(
+            checkpoint.as_ref().map(|cp| cp.summary_md.as_str()),
+            &tail_turns,
+            &facts,
+        )
     };
     let title = request
         .params
@@ -854,10 +901,16 @@ pub(crate) fn route_fork_session(
         session_id: new_id.clone(),
         workspace_id: ws.workspace_id.clone(),
         summary_md: summary.clone(),
-        pinned_state_json: checkpoint
-            .as_ref()
-            .map(|c| c.pinned_state_json.clone())
-            .unwrap_or_else(|| "{}".to_string()),
+        pinned_state_json: serde_json::to_string(
+            &ag::task::collect_pinned_runtime_state(
+                &conn,
+                std::path::Path::new(&ws.root_path),
+                &ws.workspace_id,
+                &source_id,
+            )
+            .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?,
+        )
+        .unwrap_or_else(|_| "{}".to_string()),
         covered_through_turn_id: forked_from_turn_id.clone(),
         observed_tokens_per_kchars: checkpoint.as_ref().and_then(|c| c.observed_tokens_per_kchars),
         compaction_count: checkpoint.as_ref().map(|c| c.compaction_count).unwrap_or(1),
@@ -991,6 +1044,80 @@ mod manual_compaction_tests {
         assert!(user.contains("封面配色已锁定为深海蓝"));
         assert!(user.contains("29_多级复杂列表") || user.contains("2px 偏移"));
         assert!(user.contains("manual_compaction_turns"));
+    }
+
+    #[test]
+    fn fork_summary_merges_prior_summary_with_uncompressed_tail() {
+        let turns = six_round_turns();
+        let tail = turns[4..].to_vec();
+        let summary = compose_fork_summary(Some("旧摘要：第 1–4 轮预算口径已锁定"), &tail, &facts());
+        assert!(summary.contains("旧摘要：第 1–4 轮预算口径已锁定"));
+        assert!(summary.contains("Helios"));
+        assert!(summary.contains("待办：修复脚注 7"));
+        // 尾部回合本身保持原样（纯函数无副作用）。
+        assert_eq!(turns[4].turn_id, "t5");
+        assert_eq!(turns[5].turn_id, "t6");
+    }
+
+    #[test]
+    fn collect_pinned_runtime_state_freezes_latest_plan_and_shared_facts() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "ag-pinned-collect-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1', ?1, 1, 1)",
+            rusqlite::params![root.to_string_lossy()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_runs (task_run_id, workspace_id, session_id, status, intent_summary, steps_json, created_at, updated_at) \
+             VALUES ('task-1','ws1','s-collect','active','冻结态', '[]', 1, 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_turns (turn_id, workspace_id, session_id, rel_path, status, payload_ref, created_at, updated_at, task_run_id) \
+             VALUES ('turn-1','ws1','s-collect','docs/a.md','draft','turn-1',1,1,'task-1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_turn_events (event_id, workspace_id, session_id, turn_id, seq, kind, payload_version, payload_json, occurred_at) \
+             VALUES ('turn-event:turn-1:1','ws1','s-collect','turn-1',1,'route_updated',1,?1,1)",
+            rusqlite::params![serde_json::json!({
+                "revision": 2,
+                "summary": "Q3 复盘",
+                "steps": [
+                    "[done] 新建文档",
+                    "[in_progress] 插入核心业绩表",
+                    "[pending] 版式体检"
+                ],
+                "sharedFacts": ["预算口径：含税"]
+            })
+            .to_string()],
+        )
+        .unwrap();
+        let state = ag::task::collect_pinned_runtime_state(&conn, &root, "ws1", "s-collect").unwrap();
+        let lines = state.plan_compact_lines.clone().expect("plan lines");
+        assert!(lines.contains("[in_progress] 插入核心业绩表"));
+        assert!(lines.contains("[pending] 版式体检"));
+        assert_eq!(state.shared_facts, vec!["预算口径：含税".to_string()]);
+        let rendered = crate::ag::compaction::render_pinned_runtime_state(
+            &state,
+            crate::ag::compaction::PINNED_STATE_DEFAULT_MAX_CHARS,
+        )
+        .expect("pinned render");
+        assert!(rendered.contains("shared_facts"));
+        assert!(rendered.contains("预算口径：含税"));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

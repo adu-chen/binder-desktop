@@ -280,6 +280,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                     revision: updated_plan.revision,
                                     summary: updated_plan.goal.clone(),
                                     steps: updated_plan.to_route_updated_steps(),
+                                    shared_facts: updated_plan.shared_facts.clone(),
                                 },
                             );
                             if ag::dev_log::track_a_enabled() {

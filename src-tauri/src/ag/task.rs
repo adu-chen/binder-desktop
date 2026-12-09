@@ -435,7 +435,9 @@ pub fn begin_resume_task_run(
     }
     let has_progress = preview_chunk_count(conn, task_run_id) > 0
         || !verified_anchors(conn, task_run_id)?.is_empty()
-        || has_preview_checkpoint(conn, task_run_id)?;
+        || has_preview_checkpoint(conn, task_run_id)?
+        || has_unfinished_working_plan(conn, workspace_id, session_id, task_run_id)?
+        || completed_tool_step_count(conn, workspace_id, session_id, task_run_id)? > 0;
     if !has_progress {
         return Ok(None);
     }
@@ -454,60 +456,373 @@ pub fn begin_resume_task_run(
     Ok(Some(task_run_id.to_string()))
 }
 
-/// AG-SESSION-INFINITY-01 §2.5 · 组装确定性 `[TASK RESUME — DATA ONLY]` 分段：
-/// 最近检查点摘要 + `PinnedRuntimeState`、`task_plan_steps` 计划进度、未决/已接受 `pending_diffs`。
-/// 纯只读查询，绝不改动任务状态（BR-SYS-STATE-008：是否续跑只由用户显式「继续任务」触发）。
+/// 工作计划的只读快照（事件流权威，不依赖 task_plan_steps 空表）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkingPlanSnapshot {
+    pub revision: u64,
+    pub goal: String,
+    pub steps: Vec<String>,
+    pub shared_facts: Vec<String>,
+}
+
+impl WorkingPlanSnapshot {
+    pub fn done_count(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|step| step.trim_start().to_ascii_lowercase().starts_with("[done]"))
+            .count()
+    }
+
+    pub fn unfinished_steps(&self) -> Vec<&str> {
+        self.steps
+            .iter()
+            .filter(|step| {
+                let lower = step.trim_start().to_ascii_lowercase();
+                lower.starts_with("[in_progress]")
+                    || lower.starts_with("[pending]")
+                    || lower.starts_with("[blocked]")
+            })
+            .map(String::as_str)
+            .collect()
+    }
+
+    pub fn render_compact_lines(&self) -> String {
+        let mut lines = vec![format!(
+            "plan(rev={}): {} ({}/{} done)",
+            self.revision,
+            self.goal,
+            self.done_count(),
+            self.steps.len()
+        )];
+        for step in &self.steps {
+            lines.push(format!("  - {step}"));
+        }
+        if !self.shared_facts.is_empty() {
+            lines.push("sharedFacts:".to_string());
+            for fact in &self.shared_facts {
+                lines.push(format!("  * {fact}"));
+            }
+        }
+        lines.join("\n")
+    }
+
+    fn plan_targets(&self) -> Vec<String> {
+        let mut targets = Vec::new();
+        for step in &self.steps {
+            let Some(start) = step.rfind(" (") else { continue };
+            let Some(inner) = step[start + 2..].strip_suffix(')') else {
+                continue;
+            };
+            for target in inner.split(',') {
+                let target = target.trim();
+                if !target.is_empty() && !targets.iter().any(|seen| seen == target) {
+                    targets.push(target.to_string());
+                }
+            }
+        }
+        targets
+    }
+}
+
+fn session_route_events(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+) -> rusqlite::Result<Vec<ProjectionEvent>> {
+    let mut statement = conn.prepare(
+        "SELECT e.event_id, e.turn_id, e.seq, e.kind, e.payload_json, e.occurred_at \
+         FROM agent_turn_events e JOIN agent_turns t ON t.turn_id=e.turn_id \
+         WHERE e.workspace_id=?1 AND e.session_id=?2 AND e.kind='route_updated' \
+         ORDER BY e.occurred_at ASC, e.turn_id ASC, e.seq ASC",
+    )?;
+    let rows = statement.query_map(rusqlite::params![workspace_id, session_id], |row| {
+        let payload_json: String = row.get(4)?;
+        Ok(ProjectionEvent {
+            event_id: row.get(0)?,
+            turn_id: row.get(1)?,
+            seq: row.get(2)?,
+            kind: row.get(3)?,
+            payload: serde_json::from_str(&payload_json).unwrap_or(serde_json::Value::Null),
+            occurred_at: row.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// 从事件流提取最新结构化工作计划（`route_updated`），绝不被高 revision 的空 steps 覆盖。
+pub fn extract_latest_working_plan(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+    task_run_id: Option<&str>,
+) -> rusqlite::Result<Option<WorkingPlanSnapshot>> {
+    let events = match task_run_id {
+        Some(task_run_id) => projection_events(conn, workspace_id, session_id, task_run_id)?,
+        None => session_route_events(conn, workspace_id, session_id)?,
+    };
+    let latest = events
+        .iter()
+        .rev()
+        .find(|event| event.kind == "route_updated" && is_structured_working_plan_route(event));
+    Ok(latest.map(|event| {
+        let payload = &event.payload;
+        let shared_facts = payload
+            .get("sharedFacts")
+            .and_then(serde_json::Value::as_array)
+            .map(|facts| {
+                facts
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|fact| !fact.is_empty())
+                    .map(str::to_string)
+                    .take(8)
+                    .collect()
+            })
+            .unwrap_or_default();
+        WorkingPlanSnapshot {
+            revision: payload
+                .get("revision")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
+            goal: payload
+                .get("summary")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            steps: route_step_labels(event)
+                .iter()
+                .map(|step| step.to_string())
+                .collect(),
+            shared_facts,
+        }
+    }))
+}
+
+/// 计划是否仍有未完成步骤（[in_progress]/[pending]/[blocked]）。
+pub fn has_unfinished_working_plan(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+    task_run_id: &str,
+) -> rusqlite::Result<bool> {
+    Ok(extract_latest_working_plan(conn, workspace_id, session_id, Some(task_run_id))?
+        .is_some_and(|plan| !plan.unfinished_steps().is_empty()))
+}
+
+/// 已完成工具步数（成功 tool_result 事件计数），用于判断“已读取/分析但尚未产出预览”的进度。
+pub fn completed_tool_step_count(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+    task_run_id: &str,
+) -> rusqlite::Result<usize> {
+    let events = projection_events(conn, workspace_id, session_id, task_run_id)?;
+    Ok(events
+        .iter()
+        .filter(|event| {
+            event.kind == "tool_result"
+                && event
+                    .payload
+                    .get("success")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true)
+        })
+        .count())
+}
+
+/// 汇总会话级冻结态：旧检查点底稿 + 事件流计划/共享口径 + 锚点 + 磁盘存在性 + 重启作废提示。
+pub fn collect_pinned_runtime_state(
+    conn: &Connection,
+    ws_root: &std::path::Path,
+    workspace_id: &str,
+    session_id: &str,
+) -> rusqlite::Result<crate::ag::compaction::PinnedRuntimeState> {
+    let checkpoint = super::history::load_session_checkpoint(conn, workspace_id, session_id)?;
+    let mut state: crate::ag::compaction::PinnedRuntimeState = checkpoint
+        .as_ref()
+        .and_then(|record| {
+            serde_json::from_str::<crate::ag::compaction::PinnedRuntimeState>(
+                &record.pinned_state_json,
+            )
+            .ok()
+        })
+        .unwrap_or_default();
+
+    if let Some(plan) = extract_latest_working_plan(conn, workspace_id, session_id, None)? {
+        state.plan_compact_lines = Some(plan.render_compact_lines());
+        state.shared_facts = plan.shared_facts.iter().take(8).cloned().collect();
+        let mut verified: Vec<String> = Vec::new();
+        for target in plan.plan_targets() {
+            if verified.len() >= 8 {
+                break;
+            }
+            if let Ok(path) = crate::workspace::resolve_in_workspace(ws_root, &target) {
+                if path.exists() && !verified.iter().any(|seen| seen == &target) {
+                    verified.push(target);
+                }
+            }
+        }
+        state.disk_verified_paths = verified;
+    }
+
+    let latest_run: Option<String> = conn
+        .query_row(
+            "SELECT task_run_id FROM task_runs WHERE workspace_id=?1 AND session_id=?2 \
+             ORDER BY updated_at DESC LIMIT 1",
+            rusqlite::params![workspace_id, session_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(task_run_id) = latest_run.as_deref() {
+        state.verified_anchors = verified_anchors(conn, task_run_id)?
+            .into_iter()
+            .map(|anchor| crate::ag::compaction::PinnedAnchorRef {
+                rel_path: anchor.rel_path,
+                block_id: anchor.block_id,
+                fingerprint: anchor.fingerprint,
+                session_version: anchor.base_version,
+                label: anchor.label,
+            })
+            .collect();
+    }
+
+    if state.disk_verified_paths.len() < 8 {
+        let mut stmt = conn.prepare(
+            "SELECT rel_path FROM pending_diffs \
+             WHERE workspace_id=?1 AND chat_session_id=?2 AND status IN ('pending','accepted') \
+             ORDER BY created_at DESC LIMIT 8",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![workspace_id, session_id], |row| {
+            row.get::<_, String>(0)
+        })?;
+        for rel_path in rows.flatten() {
+            if state.disk_verified_paths.len() >= 8 {
+                break;
+            }
+            if state.disk_verified_paths.iter().any(|seen| seen == &rel_path) {
+                continue;
+            }
+            if let Ok(path) = crate::workspace::resolve_in_workspace(ws_root, &rel_path) {
+                if path.exists() {
+                    state.disk_verified_paths.push(rel_path);
+                }
+            }
+        }
+    }
+
+    let mut expired_stmt = conn.prepare(
+        "SELECT rel_path FROM pending_diffs \
+         WHERE workspace_id=?1 AND chat_session_id=?2 AND status='expired' \
+           AND terminal_reason='abnormal_exit' ORDER BY created_at DESC LIMIT 8",
+    )?;
+    let expired: Vec<String> = expired_stmt
+        .query_map(rusqlite::params![workspace_id, session_id], |row| {
+            row.get::<_, String>(0)
+        })?
+        .flatten()
+        .collect();
+    if !expired.is_empty() {
+        state.discarded_draft_note = Some(format!(
+            "以下未保存草稿已在重启时按安全规则作废，请从当前 [in_progress]/[pending] 步骤重新生成：{}",
+            expired.join(", ")
+        ));
+    }
+    Ok(state)
+}
+
+/// AG-SESSION-INFINITY-01 §2.5 · 组装确定性 `[TASK RESUME — DATA ONLY]` 分段（兼容旧调用，不做磁盘对账）。
 pub fn build_resume_sections(
     conn: &Connection,
     workspace_id: &str,
     session_id: &str,
     task_run_id: &str,
 ) -> rusqlite::Result<Vec<String>> {
+    build_resume_sections_with_disk_check(conn, None, workspace_id, session_id, task_run_id)
+}
+
+/// 续跑包（磁盘对账版）：检查点摘要 + 冻结态 + 事件流计划 + 未决 Diff + 磁盘现实检查。
+/// 纯只读查询，绝不改动任务状态（BR-SYS-STATE-008）。
+pub fn build_resume_sections_with_disk_check(
+    conn: &Connection,
+    ws_root: Option<&std::path::Path>,
+    workspace_id: &str,
+    session_id: &str,
+    task_run_id: &str,
+) -> rusqlite::Result<Vec<String>> {
     let mut sections: Vec<String> = Vec::new();
-    if let Some(checkpoint) =
-        super::history::load_session_checkpoint(conn, workspace_id, session_id)?
-    {
+    let checkpoint = super::history::load_session_checkpoint(conn, workspace_id, session_id)?;
+    let pinned_state: Option<crate::ag::compaction::PinnedRuntimeState> = checkpoint.as_ref().and_then(
+        |record| {
+            serde_json::from_str::<crate::ag::compaction::PinnedRuntimeState>(
+                &record.pinned_state_json,
+            )
+            .ok()
+        },
+    );
+    if let Some(checkpoint) = checkpoint.as_ref() {
         let summary: String = checkpoint.summary_md.chars().take(1_200).collect();
         sections.push(format!(
             "[CHECKPOINT — 最近一次 L2 压缩摘要（覆盖至回合 {:?}）]\n{}",
             checkpoint.covered_through_turn_id, summary
         ));
-        if checkpoint.pinned_state_json.trim() != "{}" {
-            sections.push(format!(
-                "[PINNED RUNTIME STATE]\n{}",
-                checkpoint.pinned_state_json
-            ));
+        if let Some(block) = pinned_state.as_ref().and_then(|state| {
+            crate::ag::compaction::render_pinned_runtime_state(
+                state,
+                crate::ag::compaction::PINNED_STATE_DEFAULT_MAX_CHARS,
+            )
+        }) {
+            sections.push(format!("[PINNED RUNTIME STATE]\n{block}"));
         }
     }
-    let plan_id: Option<String> = conn
-        .query_row(
-            "SELECT plan_id FROM task_plans WHERE task_run_id=?1 ORDER BY updated_at DESC LIMIT 1",
-            rusqlite::params![task_run_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if let Some(plan_id) = plan_id {
-        let mut stmt = conn.prepare(
-            "SELECT seq, kind, label, status FROM task_plan_steps WHERE plan_id=?1 ORDER BY seq ASC",
-        )?;
-        let rows = stmt.query_map(rusqlite::params![plan_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })?;
-        let steps: Vec<String> = rows
-            .flatten()
-            .map(|(seq, kind, label, status)| format!("{seq}. [{status}] {label}（{kind}）"))
-            .collect();
-        if !steps.is_empty() {
-            sections.push(format!("[PLAN STEPS — 宿主计划进度]\n{}", steps.join("\n")));
+
+    let plan = extract_latest_working_plan(conn, workspace_id, session_id, Some(task_run_id))?;
+    if let Some(plan) = plan.as_ref() {
+        let mut body = plan.steps.join("\n");
+        if !plan.shared_facts.is_empty() {
+            body.push_str("\nsharedFacts:\n");
+            body.push_str(
+                &plan
+                    .shared_facts
+                    .iter()
+                    .map(|fact| format!("  * {fact}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        if !body.is_empty() {
+            sections.push(format!("[PLAN STEPS — 宿主计划进度（事件流权威）]\n{body}"));
+        }
+    } else {
+        let plan_id: Option<String> = conn
+            .query_row(
+                "SELECT plan_id FROM task_plans WHERE task_run_id=?1 ORDER BY updated_at DESC LIMIT 1",
+                rusqlite::params![task_run_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(plan_id) = plan_id {
+            let mut stmt = conn.prepare(
+                "SELECT seq, kind, label, status FROM task_plan_steps WHERE plan_id=?1 ORDER BY seq ASC",
+            )?;
+            let rows = stmt.query_map(rusqlite::params![plan_id], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?;
+            let steps: Vec<String> = rows
+                .flatten()
+                .map(|(seq, kind, label, status)| format!("{seq}. [{status}] {label}（{kind}）"))
+                .collect();
+            if !steps.is_empty() {
+                sections.push(format!("[PLAN STEPS — 宿主计划进度]\n{}", steps.join("\n")));
+            }
         }
     }
-    // 跨会话隔离（A-SYS-I-P-01 §3.1 / BR-SYS-DATA-008）：仅取归属本任务或本会话的 Diff，
-    // 避免多会话/分支场景把他会话卡片串进续跑包（v27 chat_session_id / task_run_id 列）。
+
     let mut diff_stmt = conn.prepare(
         "SELECT diff_id, rel_path, status FROM pending_diffs \
          WHERE workspace_id=?1 AND (task_run_id=?2 OR chat_session_id=?3) \
@@ -530,6 +845,54 @@ pub fn build_resume_sections(
             "[PENDING DIFFS — 未裁决/已接受未保存卡片]\n{}",
             diffs.join("\n")
         ));
+    }
+
+    if let Some(root) = ws_root {
+        let mut reality: Vec<String> = Vec::new();
+        let mut verified_paths: Vec<String> = Vec::new();
+        if let Some(state) = pinned_state.as_ref() {
+            verified_paths.extend(state.disk_verified_paths.iter().cloned());
+        }
+        if let Some(plan) = plan.as_ref() {
+            verified_paths.extend(plan.plan_targets());
+        }
+        for rel_path in verified_paths {
+            if reality.len() >= 8 {
+                break;
+            }
+            if let Ok(path) = crate::workspace::resolve_in_workspace(root, &rel_path) {
+                if path.exists() && !reality.iter().any(|line| line.starts_with(&format!("- {rel_path}"))) {
+                    reality.push(format!("- {rel_path}：已落盘，直接复用勿重复创建"));
+                }
+            }
+        }
+        let mut expired_stmt = conn.prepare(
+            "SELECT rel_path FROM pending_diffs \
+             WHERE workspace_id=?1 AND (task_run_id=?2 OR chat_session_id=?3) \
+               AND status='expired' AND terminal_reason='abnormal_exit' \
+             ORDER BY created_at DESC LIMIT 8",
+        )?;
+        let expired: Vec<String> = expired_stmt
+            .query_map(
+                rusqlite::params![workspace_id, task_run_id, session_id],
+                |row| row.get::<_, String>(0),
+            )?
+            .flatten()
+            .collect();
+        for rel_path in expired {
+            if reality.len() >= 12 {
+                break;
+            }
+            reality.push(format!(
+                "- {rel_path}：未保存草稿已在重启时按安全规则作废，请从当前 [in_progress]/[pending] 步骤重新生成"
+            ));
+        }
+        if !reality.is_empty() {
+            sections.push(format!(
+                "[DISK REALITY CHECK — 磁盘现实对账]\n{}",
+                reality.join("\n")
+            ));
+        }
     }
     Ok(sections)
 }
@@ -2778,6 +3141,114 @@ mod tests {
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0].summary, "制作 Q3 复盘汇报");
         assert_eq!(plans[0].candidate_steps.len(), 4);
+    }
+
+    // covers: BR-SYS-STATE-008, BR-AG-PERSIST-001
+    #[test]
+    fn resume_accepts_unfinished_working_plan_without_preview_and_keeps_facts() {
+        let conn = fresh();
+        let task_run_id = begin_turn(&conn, "ws1", "s-resume-plan", None).unwrap();
+        insert_turn(&conn, "turn-plan", "s-resume-plan", &task_run_id);
+        insert_event(
+            &conn,
+            "turn-plan",
+            "s-resume-plan",
+            1,
+            "route_updated",
+            serde_json::json!({
+                "revision": 1,
+                "summary": "制作 Q3 复盘汇报",
+                "steps": [
+                    "[done] 新建文档",
+                    "[done] 编写封面与执行摘要",
+                    "[in_progress] 插入核心业绩表",
+                    "[pending] 版式体检与收尾"
+                ],
+                "sharedFacts": ["预算口径：含税", "模板：Q3 复盘"]
+            }),
+        );
+        conn.execute(
+            "UPDATE task_runs SET status='interrupted' WHERE task_run_id=?1",
+            rusqlite::params![task_run_id],
+        )
+        .unwrap();
+        assert_eq!(
+            begin_resume_task_run(&conn, "ws1", "s-resume-plan", &task_run_id)
+                .unwrap()
+                .as_deref(),
+            Some(task_run_id.as_str())
+        );
+        let sections = build_resume_sections(&conn, "ws1", "s-resume-plan", &task_run_id).unwrap();
+        let plan = sections
+            .iter()
+            .find(|section| section.starts_with("[PLAN STEPS"))
+            .expect("plan steps section");
+        for needle in [
+            "[done] 新建文档",
+            "[done] 编写封面与执行摘要",
+            "[in_progress] 插入核心业绩表",
+            "[pending] 版式体检与收尾",
+            "预算口径：含税",
+        ] {
+            assert!(plan.contains(needle), "missing {needle} in {plan}");
+        }
+    }
+
+    // covers: BR-SYS-STATE-005, BR-AG-PERSIST-001
+    #[test]
+    fn resume_disk_reality_lists_landed_files_and_expired_restart_drafts() {
+        let conn = fresh();
+        let root = std::env::temp_dir().join(format!(
+            "ag-resume-disk-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/landed.md"), "landed").unwrap();
+        let task_run_id = begin_turn(&conn, "ws1", "s-disk", None).unwrap();
+        insert_turn(&conn, "turn-disk", "s-disk", &task_run_id);
+        insert_event(
+            &conn,
+            "turn-disk",
+            "s-disk",
+            1,
+            "route_updated",
+            serde_json::json!({
+                "revision": 1,
+                "summary": "落地校验",
+                "steps": ["[in_progress] 产出 docs/landed.md (docs/landed.md)"],
+                "sharedFacts": []
+            }),
+        );
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1', ?1, 1, 1)",
+            rusqlite::params![root.to_string_lossy()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pending_diffs (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at, terminal_reason, chat_session_id, task_run_id) \
+             VALUES ('diff-expired','ws1','docs/discarded.md','ag','expired','p-expired',1,'abnormal_exit','s-disk',NULL)",
+            [],
+        )
+        .unwrap();
+        let sections = build_resume_sections_with_disk_check(
+            &conn,
+            Some(&root),
+            "ws1",
+            "s-disk",
+            &task_run_id,
+        )
+        .unwrap();
+        let reality = sections
+            .iter()
+            .find(|section| section.starts_with("[DISK REALITY CHECK"))
+            .expect("disk reality section");
+        assert!(reality.contains("docs/landed.md：已落盘"), "{reality}");
+        assert!(
+            reality.contains("docs/discarded.md：未保存草稿已在重启时按安全规则作废"),
+            "{reality}"
+        );
+        std::fs::remove_dir_all(&root).ok();
     }
 
     // covers: BR-SYS-STATE-008

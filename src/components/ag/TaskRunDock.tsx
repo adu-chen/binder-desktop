@@ -7,7 +7,7 @@ import {
   type TaskStepView,
 } from "../../store/agStore";
 import { useDeStoreSelector } from "../../store/deStore";
-import { refreshSessionTaskRuns } from "../../services/agService";
+import { refreshSessionTaskRuns, startTurn } from "../../services/agService";
 import { currentActionLabel, selectTaskRunForSession } from "./taskRunView";
 import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
 
@@ -139,6 +139,24 @@ export function TaskRunDock() {
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
   const status = dockStatus(run, turnActive, Boolean(decision));
   const action = turnActive ? currentAction : null;
+  // AG-TASK-RESUME-FORK-01：仅在中断态且仍有未完成步骤/既有进度时提供显式续跑按钮；
+  // 绝不在初始化、切换会话或启动时自动触发（BR-SYS-STATE-008）。
+  const hasUnfinishedPlan = (workingPlanSteps ?? []).some(
+    (step) => step.status === "active" || step.status === "candidate" || step.status === "waiting",
+  );
+  const canResumeTask = run.status === "interrupted"
+    && !turnActive
+    && !decision
+    && (hasUnfinishedPlan || run.observedSteps.length > 0);
+  const resumeTask = () => {
+    if (!canResumeTask) return;
+    void startTurn("继续上次未完成的任务，从当前未完成步骤继续；不要重复已完成的操作。", {
+      autoContinue: true,
+      internalContinuation: true,
+      targetSessionId: sessionId,
+      continuation: { taskRunId: run.taskRunId },
+    }).catch((error) => console.error("[ag-resume] manual task resume failed", error));
+  };
 
   const jumpToPending = () => {
     const scroller = rootRef.current?.closest(".chatpanel")?.querySelector(".chatpanel-scroll");
@@ -189,6 +207,16 @@ export function TaskRunDock() {
           <div className={`taskdock-fill is-${status.tone}`} style={{ width: `${percent}%` }} />
         </div>
         <span className="taskdock-count">{completed}/{total}</span>
+        {canResumeTask && (
+          <button
+            type="button"
+            className="taskdock-chip taskdock-resume"
+            title="显式续跑中断任务，带入检查点、计划进度与磁盘对账"
+            onClick={resumeTask}
+          >
+            继续未完成任务（已完成 {completed}/{total} 步）
+          </button>
+        )}
         {pendingDiffCount > 0 && (
           <button
             type="button"
