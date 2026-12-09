@@ -1602,3 +1602,19 @@ codes: UTIL-DOC-DOC-CONVERT-526
 已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-528
+文件: src/docxEngine/parse-block-passes.ts
+分类: VALID_EMPTY
+原因: blockRunGroups 为纯几何/分组计算（无参数写入），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与既有规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-527
+文件: src/docxEngine/parse-block-passes.ts
+分类: VALID_EMPTY
+原因: floatTableColumnSpan 为纯几何/分组计算（无参数写入），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与既有规则。
+需要人类介入: 否
+已解决: 否

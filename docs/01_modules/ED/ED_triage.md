@@ -402,3 +402,35 @@ codes: UTIL-ED-ED-EDIT-049
 已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-053
+文件: src/documentLayout/engine.ts
+分类: VALID_EMPTY
+原因: sectionGeometry 为纯几何/分组计算（无参数写入），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与既有规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-052
+文件: src/documentLayout/engine.ts
+分类: VALID_EMPTY
+原因: sectionGeometries 为纯几何/分组计算（无参数写入），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与既有规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-051
+文件: src/documentLayout/engine.ts
+分类: VALID_EMPTY
+原因: sectionColumnGeometry 为纯几何/分组计算（无参数写入），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与既有规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-050
+文件: src/documentLayout/engine.ts
+分类: VALID_EMPTY
+原因: resolvePageFrames 为纯几何/分组计算（无参数写入），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与既有规则。
+需要人类介入: 否
+已解决: 否

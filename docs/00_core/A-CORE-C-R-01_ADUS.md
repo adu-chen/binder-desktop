@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:43:18.574Z -->
+<!-- 最后生成时间：2026-12-09T15:44:43.673Z -->
 
 ### 模块编码表
 
@@ -1380,6 +1380,12 @@
 | UTIL-DOC-DOC-CONVERT-500 | UTIL | [] | src/docxEngine/notesPatch.ts | 172 | - |
 | UTIL-DOC-DOC-CONVERT-516 | UTIL | [] | src/docxEngine/ooxml-normalize.ts | 179 | - |
 | UTIL-DOC-DOC-CONVERT-515 | UTIL | [] | src/docxEngine/ooxml-normalize.ts | 218 | - |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-338 | EFFECT | BR-DOC-DATA-002 | src/docxEngine/parse-block-passes.ts | 22 | - |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-337 | EFFECT | BR-DOC-DATA-002 | src/docxEngine/parse-block-passes.ts | 103 | - |
+| UTIL-DOC-DOC-CONVERT-528 | UTIL | [] | src/docxEngine/parse-block-passes.ts | 129 | - |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-336 | EFFECT | BR-DOC-DATA-002 | src/docxEngine/parse-block-passes.ts | 161 | - |
+| UTIL-DOC-DOC-CONVERT-527 | UTIL | [] | src/docxEngine/parse-block-passes.ts | 204 | - |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-335 | EFFECT | BR-DOC-DATA-002 | src/docxEngine/parse-block-passes.ts | 237 | - |
 | UTIL-DOC-DOC-CONVERT-424 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 31 | - |
 | UTIL-DOC-DOC-CONVERT-423 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 184 | - |
 | UTIL-DOC-DOC-CONVERT-422 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 257 | - |
@@ -1390,7 +1396,8 @@
 | UTIL-DOC-DOC-CONVERT-417 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 602 | - |
 | UTIL-DOC-DOC-CONVERT-491 | UTIL | [] | src/docxEngine/parse-fields.ts | 15 | - |
 | UTIL-DOC-DOC-CONVERT-490 | UTIL | [] | src/docxEngine/parse-fields.ts | 49 | - |
-| UTIL-DOC-DOC-CONVERT-489 | UTIL | [] | src/docxEngine/parse-fields.ts | 275 | - |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-339 | EFFECT | BR-DOC-DATA-002 | src/docxEngine/parse-fields.ts | 232 | - |
+| UTIL-DOC-DOC-CONVERT-489 | UTIL | [] | src/docxEngine/parse-fields.ts | 283 | - |
 | UTIL-DOC-DOC-CONVERT-456 | UTIL | [] | src/docxEngine/parse-package.ts | 30 | - |
 | UTIL-DOC-DOC-CONVERT-455 | UTIL | [] | src/docxEngine/parse-package.ts | 49 | - |
 | UTIL-DOC-DOC-CONVERT-454 | UTIL | [] | src/docxEngine/parse-package.ts | 94 | - |
@@ -1711,9 +1718,13 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-374 | EFFECT | BR-ED-DATA-003 | src/documentLayout/editorAdapter.ts | 62 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-032 | RB | BR-ED-DATA-003 | src/documentLayout/editorAdapter.ts | 95 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-037 | RB | BR-ED-DATA-003 | src/documentLayout/editorFonts.ts | 6 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-031 | RB | BR-ED-DATA-003 | src/documentLayout/engine.ts | 106 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/engine.ts | 153 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-033 | RB | BR-ED-DATA-003 | src/documentLayout/engine.ts | 249 | - |
+| UTIL-ED-ED-EDIT-053 | UTIL | [] | src/documentLayout/engine.ts | 45 | - |
+| UTIL-ED-ED-EDIT-052 | UTIL | [] | src/documentLayout/engine.ts | 86 | - |
+| UTIL-ED-ED-EDIT-051 | UTIL | [] | src/documentLayout/engine.ts | 113 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-031 | RB | BR-ED-DATA-003 | src/documentLayout/engine.ts | 130 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/engine.ts | 177 | - |
+| UTIL-ED-ED-EDIT-050 | UTIL | [] | src/documentLayout/engine.ts | 209 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-033 | RB | BR-ED-DATA-003 | src/documentLayout/engine.ts | 281 | - |
 | UTIL-ED-ED-EDIT-045 | UTIL | [] | src/documentLayout/fonts.ts | 237 | - |
 | UTIL-ED-ED-EDIT-044 | UTIL | [] | src/documentLayout/fonts.ts | 330 | - |
 | UTIL-ED-ED-EDIT-048 | UTIL | [] | src/documentLayout/formula.ts | 5 | - |
@@ -3208,6 +3219,11 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112 | RB | ED-EDIT | src/docxEngine/documentThemes.ts | 65 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108 | RB | ED-EDIT | src/docxEngine/headerFooterPatch.ts | 112 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 98 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-338 | EFFECT | DOC-CONVERT | src/docxEngine/parse-block-passes.ts | 22 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-337 | EFFECT | DOC-CONVERT | src/docxEngine/parse-block-passes.ts | 103 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-336 | EFFECT | DOC-CONVERT | src/docxEngine/parse-block-passes.ts | 161 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-335 | EFFECT | DOC-CONVERT | src/docxEngine/parse-block-passes.ts | 237 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-339 | EFFECT | DOC-CONVERT | src/docxEngine/parse-fields.ts | 232 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | ED-EDIT | src/docxEngine/pmToDocxPatch.ts | 2895 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 467 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
@@ -3471,9 +3487,9 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-374 | EFFECT | ED-EDIT | src/documentLayout/editorAdapter.ts | 62 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-032 | RB | ED-EDIT | src/documentLayout/editorAdapter.ts | 95 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-037 | RB | ED-EDIT | src/documentLayout/editorFonts.ts | 6 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-031 | RB | ED-EDIT | src/documentLayout/engine.ts | 106 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | ED-EDIT | src/documentLayout/engine.ts | 153 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-033 | RB | ED-EDIT | src/documentLayout/engine.ts | 249 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-031 | RB | ED-EDIT | src/documentLayout/engine.ts | 130 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | ED-EDIT | src/documentLayout/engine.ts | 177 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-033 | RB | ED-EDIT | src/documentLayout/engine.ts | 281 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-373 | EFFECT | ED-EDIT | src/documentLayout/pageObjects.ts | 27 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-372 | EFFECT | ED-EDIT | src/documentLayout/pageObjects.ts | 138 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-035 | RB | ED-EDIT | src/documentLayout/pageObjects.ts | 222 |
@@ -3932,7 +3948,7 @@
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 373 |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-032 | IO | PRV-VIEW | src/documentLayout/embeddedFonts.ts | 6 |
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-001 | EFFECT | PRV-VIEW | src/documentLayout/embeddedFonts.ts | 48 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | ED-EDIT | src/documentLayout/engine.ts | 153 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | ED-EDIT | src/documentLayout/engine.ts | 177 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-052, BR-PRV-DATA-002-RB-ED-ED-EDIT-052 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-lines.ts | 30 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-measure.ts | 32 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-050, BR-PRV-DATA-002-RB-ED-ED-EDIT-050 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-sections.ts | 16 |
@@ -5498,6 +5514,8 @@
 | UTIL-DOC-DOC-CONVERT-523 | src/docxEngine/zip-load.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-525 | src/docxEngine/pmToDocxPatch.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-526 | src/docxEngine/scan.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-528 | src/docxEngine/parse-block-passes.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-527 | src/docxEngine/parse-block-passes.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
@@ -5547,6 +5565,10 @@
 | UTIL-ED-ED-EDIT-047 | src/documentLayout/dom-range.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-048 | src/documentLayout/formula.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-049 | src/documentLayout/previewAdapter.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-053 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-052 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-051 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-050 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

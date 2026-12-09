@@ -228,6 +228,14 @@ export function fieldDisplayOf(
  * and stored on the tocLine FieldDisplay. Counters run document-wide in block
  * order, shared with editable list items (same abstractNum semantics).
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-339
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=BlockListAndNumberingDefs | out=BlocksWithTocEntryNumbers | effect=memory | does_not=dirtySavedDocument
+ */
 export function applyTocEntryNumbers(blocks: Block[], numbering: Map<string, NumberingDef>): void {
   if (numbering.size === 0) return
   const items: ListItemRef[] = []

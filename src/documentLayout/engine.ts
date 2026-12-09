@@ -41,6 +41,14 @@ export interface PageLayoutResult {
   slices: PageSlice[];
   version: string;
 }
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-053
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LayoutSectionAndPageObjectHeights | out=SectionGeometry | does_not=own_decision
+ */
 export function sectionGeometry(
   s: LayoutSection,
   metrics?: PageObjectHeights,
@@ -74,6 +82,14 @@ export function sectionGeometry(
     cols: p.columns,
   };
 }
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-052
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentLayoutMetadataAndMetrics | out=SectionGeometryList | does_not=own_decision
+ */
 export function sectionGeometries(
   metadata: DocumentLayoutMetadata,
   metrics?: PageObjectHeights[],
@@ -93,6 +109,14 @@ export function sectionGeometries(
   });
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-051
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LayoutSection | out=SectionColumnGeometry | does_not=own_decision
+ */
 export function sectionColumnGeometry(section: LayoutSection) {
   const left = section.settings.marginLeftMm * 96 / 25.4;
   const right = section.settings.marginRightMm * 96 / 25.4;
@@ -181,6 +205,14 @@ export function planDocumentPages(
   throw new Error("DOC_LAYOUT_PAGE_OBJECTS_NOT_STABLE: 页眉页脚测量未收敛");
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-050
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSlicesAndSectionGeomsAndMetadata | out=PageFrameList | does_not=own_decision
+ */
 export function resolvePageFrames(
   slices: PageSlice[],
   geometry: SectionGeom[],

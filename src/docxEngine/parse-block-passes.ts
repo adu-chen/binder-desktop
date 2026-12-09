@@ -18,6 +18,14 @@ import { EMU_PER_PX } from './parse-xml-text'
  * Nothing visible can sit between such a break and the drawing, so the
  * paragraph-level pageBreakBefore is an equivalent model.
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-338
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=BlockList | out=BlocksWithProtectedLeadingBreaks | effect=memory | does_not=dirtySavedDocument
+ */
 export function applyProtectedLeadingBreaks(blocks: Block[]): void {
   for (const b of blocks) {
     if (b.type !== 'image' || b.format?.pageBreakBefore) continue
@@ -91,6 +99,14 @@ function doubledGlyphFraction(text: string, hangulKanaSingle: boolean): number {
  * run's doubled-glyph mix (the charScaleEm approximation precedent); saving
  * stays byte-faithful through rawRPr.
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-337
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=RunGroupListAndDefaultFont | out=RunGroupsWithBalancedDbcsSpacing | effect=memory | does_not=dirtySavedDocument
+ */
 export function applyBalancedDbcsSpacing(
   runGroups: Array<Run[] | undefined>,
   defaultFont?: string,
@@ -109,6 +125,14 @@ export function applyBalancedDbcsSpacing(
 }
 
 /** every run container reachable from the parsed blocks (tables, textboxes, nested tables) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-528
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=BlockList | out=BlockRunGroupList | does_not=own_decision
+ */
 export function blockRunGroups(blocks: Block[]): Array<Run[] | undefined> {
   const groups: Array<Run[] | undefined> = []
   const fromBoxes = (boxes?: TextboxDisplay[]) => {
@@ -133,6 +157,14 @@ export function blockRunGroups(blocks: Block[]): Array<Run[] | undefined> {
   return groups
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-336
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=BlockList | out=BlocksWithNormalizedImageZOrder | effect=memory | does_not=dirtySavedDocument
+ */
 export function normalizeImageZOrders(blocks: Block[]): void {
   // images and floating shapes share Word's z space: rank them together so
   // cross-type overlaps (photo over a background shape) keep their order
@@ -168,6 +200,14 @@ export function normalizeImageZOrders(blocks: Block[]): void {
 
 /** column span (twips from the column's left edge, wrap gaps included) of a
  *  w:tblpPr table block; it anchors to the block that follows it */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-527
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=FloatTableBlockAndSectionSettings | out=FloatTableColumnSpan | does_not=own_decision
+ */
 export function floatTableColumnSpan(
   block: Block,
   sect: SectionSettings,
@@ -192,6 +232,14 @@ const isEmptyParagraph = (b: Block): boolean =>
  * paragraph whose side-wrapped drawings float with zero flow footprint starts
  * below them. Reserve the drawings' band on that paragraph (empty paragraphs in
  * between sit beside the drawings and keep the adjacency).
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-335
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=BlockList | out=BlocksWithBandedFloatBoxes | effect=memory | does_not=dirtySavedDocument
  */
 export function bandWrappedBoxesBeforeTables(blocks: Block[]): void {
   for (let i = 0; i < blocks.length; i++) {
