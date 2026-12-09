@@ -70,13 +70,14 @@
     "package.json",
     "scripts/gov_scan.mjs",
     "scripts/gov_annotate.mjs",
-    "scripts/audit_taskflow_governance.mjs"
+    "scripts/audit_taskflow_governance.mjs",
+    "ADP.md",
+    "scripts/scope_registry.mjs"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "已合并 10 处双块（保留行为一致的一块并移至注释之后，删除冗余块），@GOV 块 1231→1221。",
-    "审计 adjacency 警告归零（检查已收窄为只针对会被负空间扫描的导出）。",
-    "剩余 3 条常量块不再计为脱钩（不属于可执行导出扫描范围）。"
+    "P2 已落地：注册表自动发现 IN_PROGRESS Scope；ADP §3.1 改为可选登记（v0.13）。",
+    "剩余：存量 1078 条真实债务 + 45 条豁免复核。"
   ]
 }

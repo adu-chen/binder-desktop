@@ -35,6 +35,7 @@ import {
   ruleSourceStatus,
 } from './rule_lifecycle.mjs';
 import { computeOwnership } from './scope_ownership.mjs';
+import { loadScopeRegistry } from './scope_registry.mjs';
 import { parseIssueScope, validateIssueTrace } from './issue_trace_format.mjs';
 import {
   compareBlockBaseline,
@@ -850,5 +851,48 @@ describe('Issue Trace 格式（2026-12-09 裁决）', () => {
     expect(scope.allowedFiles).toEqual(['src/a.ts']);
     expect(scope.forbiddenFiles).toEqual(['ADU/ADP', 'src/b.ts']);
     expect(scope.confirmation).toBe('YES');
+  });
+});
+
+describe('Scope Registry 并行自动发现（P2）', () => {
+  const makeRoot = () => {
+    const root = mkdtempSync(join(tmpdir(), 'binder-scope-'));
+    mkdirSync(join(root, '.governance/scopes'), { recursive: true });
+    return root;
+  };
+  const writePointer = (root, extra = {}) => writeFileSync(
+    join(root, '.governance/active_scope.json'),
+    JSON.stringify({ schema_version: 2, scopes_dir: '.governance/scopes', active_scope_id: null, active_scope_file: null, parallel_scope_ids: [], ...extra }),
+  );
+  const writeScope = (root, id, status) => writeFileSync(
+    join(root, `.governance/scopes/${id}.json`),
+    JSON.stringify({ id, status, allowed_files: ['src/a.ts'], forbidden_files: [] }),
+  );
+
+  it('未在指针登记的 IN_PROGRESS Scope 自动纳入并行集合', () => {
+    const root = makeRoot();
+    try {
+      writePointer(root);
+      writeScope(root, 'A-01', 'IN_PROGRESS');
+      writeScope(root, 'B-01', 'READY');
+      const registry = loadScopeRegistry(root);
+      expect(registry.parallel.map((scope) => scope.id)).toContain('A-01');
+      expect(registry.parallel.map((scope) => scope.id)).not.toContain('B-01');
+      expect(registry.parallel_auto_ids).toContain('A-01');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('指针显式登记的并行 Scope 仍然生效（向后兼容）', () => {
+    const root = makeRoot();
+    try {
+      writePointer(root, { parallel_scope_ids: ['C-01'] });
+      writeScope(root, 'C-01', 'READY');
+      const registry = loadScopeRegistry(root);
+      expect(registry.parallel.map((scope) => scope.id)).toContain('C-01');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

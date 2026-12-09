@@ -126,6 +126,21 @@ export function loadScopeRegistry(root, options = {}) {
   const explicitId = options.scopeId || process.env.BINDER_SCOPE_ID || null;
   const activeId = explicitId || pointer.active_scope_id || null;
 
+  // P2（2026-12-09）：并行 Scope 自动发现——未归档且 status=IN_PROGRESS 的 Scope 自动纳入，
+  // 不再要求并发会话改写指针 parallel_scope_ids（消除同一工作树多会话的写竞争）。
+  const knownParallelIds = new Set(parallel.map((scope) => scope.id));
+  const autoParallel = [];
+  for (const relPath of listJson(root, scopesDir)) {
+    if (pointer.active_scope_file && relPath === pointer.active_scope_file) continue;
+    const scope = loadScopeFile(root, relPath);
+    if (!scope || scope.status !== 'IN_PROGRESS') continue;
+    const id = scope.id || relPath;
+    if (knownParallelIds.has(id)) continue;
+    if (activeId && id === activeId) continue;
+    autoParallel.push(scope);
+  }
+  parallel.push(...autoParallel);
+
   // 空闲态（active_scope_id=null）：无活跃 Scope Lock，仅可能登记并行 Scope。
   // 与 ADP §1.2 一致：CODE_CHANGE_MINOR / DOC_ONLY 不需要活跃 Scope。
   if (!activeId) {
@@ -134,6 +149,7 @@ export function loadScopeRegistry(root, options = {}) {
       pointer,
       active: null,
       parallel,
+      parallel_auto_ids: autoParallel.map((scope) => scope.id),
       all: [...parallel, ...archived],
       archived,
       scopesDir,
@@ -157,6 +173,7 @@ export function loadScopeRegistry(root, options = {}) {
     pointer,
     active,
     parallel,
+    parallel_auto_ids: autoParallel.map((scope) => scope.id),
     all: [active, ...parallel, ...archived],
     archived,
     scopesDir,

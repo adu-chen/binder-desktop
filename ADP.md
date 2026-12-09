@@ -212,15 +212,18 @@ scope_reason: [一句话说明范围依据]
 **并行 Scope 登记与切换：**
 
 1. 每个并行任务在 `.governance/scopes/<SCOPE-ID>.json` 建立独立 Scope（`confirmation: YES` 由人类确认）。
-2. 在指针 `parallel_scope_ids` 登记并行 Scope；`active_scope_id` 只指向一个主 Scope。
-3. 编辑期放行集合 = 活跃 Scope 的 `allowed_files` ∪ 已登记并行 Scope 的 `allowed_files`；
+2. 并行 Scope 只需在 `.governance/scopes/<SCOPE-ID>.json` 声明 `status: IN_PROGRESS`，
+   注册表即自动纳入并行集合（P2，2026-12-09）；`active_scope_id` 只指向一个主 Scope，
+   指针 `parallel_scope_ids` 仅保留显式补登记（可选，向后兼容）。
+3. 编辑期放行集合 = 活跃 Scope 的 `allowed_files` ∪ 并行集合（显式登记 ∪ `IN_PROGRESS` 自动发现）的 `allowed_files`；
    `forbidden_files` 按「归属优先」判定：同一 Scope 内 `forbidden_files` 优先于自身 `allowed_files`
    （单 Scope 有效归属 `effectivelyOwned(S, f) = allowed(S, f) && !forbidden(S, f)`），
    而被任一 Scope 有效认领的文件，不再被兄弟 Scope 的 `forbidden_files` 判红；
    仅无归属且命中 `forbidden_files` 的文件才阻断。
 4. 归属不明时用环境变量 `BINDER_SCOPE_ID=<SCOPE-ID>` 指定判定基准（钩子与审计均支持）。
-5. Scope 完成后：移入 `archive/` → 从 `parallel_scope_ids` 移除 → 若其为 `active_scope_id`，
-   将 `active_scope_id` 与 `active_scope_file` 复位为 `null` 且保持 `parallel_scope_ids: []`。
+5. Scope 完成后：`status` 置 `COMPLETED` 并移入 `archive/`，归档后自动退出并行集合，
+   无需再同步修改指针；若其为 `active_scope_id`，同时将 `active_scope_id` 与
+   `active_scope_file` 复位为 `null`（`parallel_scope_ids` 保持为空即可）。
 6. 当前注册表快照可随时用 `npm run scope:show` 查看（活跃/并行/归档数量与状态）。
 
 **工作树 Diff 归属门禁：**
@@ -462,3 +465,4 @@ unresolved_items:
 | 2026-08-01 | v0.10 | TEST-GOVERNANCE-01：VALIDATING 接入动态变更影响选择器；Runtime Report 新增 test_impact；明确 TEST_ONLY 直选、可执行变更失败关闭及测试/验证证据分离 |
 | 2026-12-07 | v0.11 | GOV-RULES-ALIGN-01：CLAUDE.md 退役，§0/§3.1/§7 会话入口统一为 AGENTS.md；§3.1 fail-open 补充补偿口径（`SCOPE_GUARD_DEGRADED`、空闲态指针不一致 fail-closed，enforcement: pending 见 DEBT-GOV-004）；修正 v0.9 版本号重复（原 2026-08-01 条目改 v0.10） |
 | 2026-12-09 | v0.12 | DEBT-GOV-014 收敛：编辑时刻钩子改用共享 `scripts/scope_ownership.mjs` 的归属优先口径，与审计门禁单真值一致；§3.1 相应说明更新。 |
+| 2026-12-09 | v0.13 | P2 并行 Scope 收敛：注册表自动发现 `status: IN_PROGRESS` 的 Scope 并纳入并行集合，`parallel_scope_ids` 降为可选补登记；Scope 收口改为置 `COMPLETED` 并归档即可，无需同步改指针（消除同一工作树多会话的指针写竞争）。 |
