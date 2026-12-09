@@ -28,6 +28,14 @@ const MAX_COLS = 256;
  * \r\n 归一。delimiter 传 "\t" 即 tsv。**只读解析不回写**——预览不承担 csv 序列化（BR-PRV-DATA-001）。
  * 文件头 UTF-8 BOM 在解析前剥离，避免首格残留不可见 \uFEFF。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-082
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=CsvTextAndDelimiter | out=ParsedCsvRows | does_not=own_decision
+ */
 export function parseCsv(text: string, delimiter = ","): { rows: string[][]; truncated: boolean } {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows: string[][] = [];
@@ -90,6 +98,14 @@ function callCommand<T>(command: string, params: Record<string, unknown>): Promi
 }
 
 /** 统一取表格数据（按扩展名分流两条合规管线）。 */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-001-API-PRV-PRV-VIEW-023
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-001
+ * boundary: in=DocumentRelPath | out=TableData | does_not=own_decision
+ */
 export async function loadTableData(relPath: string): Promise<TableData> {
   const ext = relPath.toLowerCase().split(".").pop() ?? "";
   if (ext === "csv" || ext === "tsv") {

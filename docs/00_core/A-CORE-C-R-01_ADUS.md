@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:17:03.963Z -->
+<!-- 最后生成时间：2026-12-09T18:19:10.113Z -->
 
 ### 模块编码表
 
@@ -903,7 +903,7 @@
 | BR-AG-DATA-018-QUERY-AG-AG-ACTION-ENGINE-002 | QUERY | BR-AG-DATA-018 term_ref: TERM-AG-030, TERM-SYS-006 | src-tauri/src/ag/action_meta_tools.rs | 97 | - |
 | BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003 | RB | BR-AG-DATA-018, BR-AG-STATE-007 term_ref: TERM-AG-029, TERM-SYS-006 | src-tauri/src/ag/action_meta_tools.rs | 327 | - |
 | BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | BR-AG-STATE-007 | src-tauri/src/ag/action_providers/mod.rs | 58 | - |
-| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2707 | - |
+| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2765 | - |
 | BR-AG-VERIFY-003-GUARD-AG-AG-ACTION-ENGINE-001, BR-AG-STATE-007-GUARD-AG-AG-ACTION-ENGINE-001 | GUARD | BR-AG-VERIFY-003, BR-AG-STATE-007 term_ref: TERM-AG-028, TERM-AG-029 | src-tauri/src/ag/policy_engine.rs | 154 | - |
 | BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | BR-AG-VERIFY-001 | src-tauri/src/ent/gateway/web.rs | 136 | - |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | BR-AG-DATA-021 | src-tauri/src/map/mod.rs | 33 | - |
@@ -2486,7 +2486,10 @@
 | BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | BR-PRV-DATA-001 | src/components/prv/PrvPanel.tsx | 43 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/PrvToolbar.tsx | 141 | - |
 | UTIL-PRV-PRV-VIEW-074 | UTIL | [] | src/components/prv/chartDisplayRender.tsx | 36 | - |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 193 | - |
+| UTIL-PRV-PRV-VIEW-081 | UTIL | [] | src/components/prv/docxEngineBridge.ts | 94 | - |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 201 | - |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-004 | EFFECT | BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 342 | - |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-022 | API | BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 358 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxParseOffThread.ts | 88 | - |
 | UTIL-PRV-PRV-VIEW-039 | UTIL | [] | src/components/prv/pptx-parser/chart.ts | 264 | - |
 | UTIL-PRV-PRV-VIEW-040 | UTIL | [] | src/components/prv/pptx-parser/chartex.ts | 58 | - |
@@ -2552,7 +2555,11 @@
 | UTIL-PRV-PRV-VIEW-071 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 99 | - |
 | UTIL-PRV-PRV-VIEW-072 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 112 | - |
 | UTIL-PRV-PRV-VIEW-073 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 139 | - |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 373 | - |
+| UTIL-PRV-PRV-VIEW-080 | UTIL | [] | src/components/prv/pptxEngineBridge.ts | 53 | - |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 381 | - |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-003 | EFFECT | BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 430 | - |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-020 | API | BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 475 | - |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-021 | API | BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 551 | - |
 | UTIL-PRV-PRV-VIEW-075 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1169 | - |
 | UTIL-PRV-PRV-VIEW-076 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1181 | - |
 | UTIL-PRV-PRV-VIEW-077 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1193 | - |
@@ -2571,12 +2578,18 @@
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-001 | EFFECT | BR-PRV-DATA-002 | src/documentLayout/embeddedFonts.ts | 48 | - |
 | BR-PRV-DATA-002-RB-PRV-PRV-VIEW-031 | RB | BR-PRV-DATA-002 | src/documentLayout/previewAdapter.ts | 143 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-042, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-042 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/docxEngine/parse.ts | 268 | - |
-| BR-PRV-DATA-005-API-PRV-PRV-VIEW-014 | API | BR-PRV-DATA-005 | src/services/prvService.ts | 102 | - |
-| BR-PRV-DATA-005-EFFECT-PRV-PRV-VIEW-002 | EFFECT | BR-PRV-DATA-005 | src/services/prvService.ts | 125 | - |
-| BR-PRV-DATA-002-API-PRV-PRV-VIEW-015 | API | BR-PRV-DATA-002 | src/services/prvService.ts | 148 | - |
-| BR-PRV-DATA-003-API-PRV-PRV-VIEW-016 | API | BR-PRV-DATA-003 | src/services/prvService.ts | 161 | - |
-| BR-PRV-DATA-004-IO-PRV-PRV-VIEW-019 | IO | BR-PRV-DATA-004 | src/services/prvService.ts | 195 | - |
-| BR-PRV-DATA-004-RB-PRV-PRV-VIEW-096 | RB | BR-PRV-DATA-004 | src/services/prvService.ts | 210 | - |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-017 | API | BR-PRV-DATA-002 | src/services/prvService.ts | 16 | - |
+| UTIL-PRV-PRV-VIEW-079 | UTIL | [] | src/services/prvService.ts | 69 | - |
+| BR-PRV-DATA-005-API-PRV-PRV-VIEW-018 | API | BR-PRV-DATA-005 | src/services/prvService.ts | 103 | - |
+| BR-PRV-DATA-005-API-PRV-PRV-VIEW-014 | API | BR-PRV-DATA-005 | src/services/prvService.ts | 126 | - |
+| BR-PRV-DATA-005-EFFECT-PRV-PRV-VIEW-002 | EFFECT | BR-PRV-DATA-005 | src/services/prvService.ts | 149 | - |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-015 | API | BR-PRV-DATA-002 | src/services/prvService.ts | 172 | - |
+| BR-PRV-DATA-003-API-PRV-PRV-VIEW-016 | API | BR-PRV-DATA-003 | src/services/prvService.ts | 185 | - |
+| BR-PRV-DATA-003-API-PRV-PRV-VIEW-019 | API | BR-PRV-DATA-003 | src/services/prvService.ts | 199 | - |
+| BR-PRV-DATA-004-IO-PRV-PRV-VIEW-019 | IO | BR-PRV-DATA-004 | src/services/prvService.ts | 227 | - |
+| BR-PRV-DATA-004-RB-PRV-PRV-VIEW-096 | RB | BR-PRV-DATA-004 | src/services/prvService.ts | 242 | - |
+| UTIL-PRV-PRV-VIEW-082 | UTIL | [] | src/services/tableData.ts | 32 | - |
+| BR-PRV-DATA-001-API-PRV-PRV-VIEW-023 | API | BR-PRV-DATA-001 | src/services/tableData.ts | 102 | - |
 | BR-SYS-DATA-012-DATA-SYS-PRV-VIEW-001 | DATA | BR-SYS-DATA-012 | src/types/fileFormats.ts | 67 | ED-EDIT |
 | BR-SYS-DATA-012-QUERY-SYS-PRV-VIEW-007 | QUERY | BR-SYS-DATA-012 | src/types/fileFormats.ts | 330 | ED-EDIT |
 | BR-SYS-DATA-012-QUERY-SYS-PRV-VIEW-002 | QUERY | BR-SYS-DATA-012 | src/types/fileFormats.ts | 346 | ED-EDIT |
@@ -3144,7 +3157,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 2707 |
+| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 2765 |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | AG-ACTION-ENGINE | src-tauri/src/map/mod.rs | 33 |
 
 #### BR-AG-OBS-001
@@ -4844,12 +4857,13 @@
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1314 |
 | BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | PRV-VIEW | src/components/prv/PrvPanel.tsx | 43 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 141 |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 193 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 201 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | PRV-VIEW | src/components/prv/docxParseOffThread.ts | 88 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-043, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-043 | RB | PRV-VIEW | src/components/prv/pptx-parser/parse.ts | 171 |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 373 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 381 |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102 | QUERY | ED-EDIT | src/docxEngine/index.ts | 169 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-042, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-042 | RB | PRV-VIEW | src/docxEngine/parse.ts | 268 |
+| BR-PRV-DATA-001-API-PRV-PRV-VIEW-023 | API | PRV-VIEW | src/services/tableData.ts | 102 |
 
 #### BR-PRV-DATA-002
 
@@ -4857,10 +4871,15 @@
 | --- | --- | --- | --- | --- |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1314 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 141 |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 193 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 201 |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-004 | EFFECT | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 342 |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-022 | API | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 358 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | PRV-VIEW | src/components/prv/docxParseOffThread.ts | 88 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-043, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-043 | RB | PRV-VIEW | src/components/prv/pptx-parser/parse.ts | 171 |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 373 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 381 |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-003 | EFFECT | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 430 |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-020 | API | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 475 |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-021 | API | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 551 |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-032 | IO | PRV-VIEW | src/documentLayout/embeddedFonts.ts | 6 |
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-001 | EFFECT | PRV-VIEW | src/documentLayout/embeddedFonts.ts | 48 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | ED-EDIT | src/documentLayout/engine.ts | 177 |
@@ -4872,7 +4891,8 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038 | QUERY | ED-EDIT, PRV-VIEW | src/documentLayout/tocNavigation.ts | 20 |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102 | QUERY | ED-EDIT | src/docxEngine/index.ts | 169 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-042, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-042 | RB | PRV-VIEW | src/docxEngine/parse.ts | 268 |
-| BR-PRV-DATA-002-API-PRV-PRV-VIEW-015 | API | PRV-VIEW | src/services/prvService.ts | 148 |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-017 | API | PRV-VIEW | src/services/prvService.ts | 16 |
+| BR-PRV-DATA-002-API-PRV-PRV-VIEW-015 | API | PRV-VIEW | src/services/prvService.ts | 172 |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-004 | IO | PRV-VIEW | src-tauri/src/doc/table_preview.rs | 48 |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-001 | IO | PRV-VIEW | src-tauri/src/prv/mod.rs | 77 |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-002 | IO | PRV-VIEW | src-tauri/src/prv/mod.rs | 108 |
@@ -4882,7 +4902,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-PRV-DATA-003-API-PRV-PRV-VIEW-016 | API | PRV-VIEW | src/services/prvService.ts | 161 |
+| BR-PRV-DATA-003-API-PRV-PRV-VIEW-016 | API | PRV-VIEW | src/services/prvService.ts | 185 |
+| BR-PRV-DATA-003-API-PRV-PRV-VIEW-019 | API | PRV-VIEW | src/services/prvService.ts | 199 |
 | BR-PRV-DATA-003-IO-PRV-PRV-VIEW-015 | IO | PRV-VIEW | src-tauri/src/prv/routes.rs | 424 |
 | BR-PRV-DATA-003-IO-PRV-PRV-VIEW-017, BR-PRV-DATA-004-IO-PRV-PRV-VIEW-017 | IO | PRV-VIEW | src-tauri/src/prv/routes.rs | 696 |
 | BR-PRV-DATA-003-IO-PRV-PRV-VIEW-016 | IO | PRV-VIEW | src-tauri/src/prv/routes.rs | 996 |
@@ -4894,8 +4915,8 @@
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/HtmlCanvasEditor.tsx | 82 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-171, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-171 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/html/HtmlRibbon.tsx | 19 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | ED-EDIT, PRV-VIEW | src/htmlUde/inspectorRuntime.ts | 16 |
-| BR-PRV-DATA-004-IO-PRV-PRV-VIEW-019 | IO | PRV-VIEW | src/services/prvService.ts | 195 |
-| BR-PRV-DATA-004-RB-PRV-PRV-VIEW-096 | RB | PRV-VIEW | src/services/prvService.ts | 210 |
+| BR-PRV-DATA-004-IO-PRV-PRV-VIEW-019 | IO | PRV-VIEW | src/services/prvService.ts | 227 |
+| BR-PRV-DATA-004-RB-PRV-PRV-VIEW-096 | RB | PRV-VIEW | src/services/prvService.ts | 242 |
 | BR-PRV-DATA-004-IO-PRV-PRV-VIEW-018 | IO | PRV-VIEW | src-tauri/src/prv/routes.rs | 656 |
 | BR-PRV-DATA-003-IO-PRV-PRV-VIEW-017, BR-PRV-DATA-004-IO-PRV-PRV-VIEW-017 | IO | PRV-VIEW | src-tauri/src/prv/routes.rs | 696 |
 
@@ -4903,8 +4924,9 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-PRV-DATA-005-API-PRV-PRV-VIEW-014 | API | PRV-VIEW | src/services/prvService.ts | 102 |
-| BR-PRV-DATA-005-EFFECT-PRV-PRV-VIEW-002 | EFFECT | PRV-VIEW | src/services/prvService.ts | 125 |
+| BR-PRV-DATA-005-API-PRV-PRV-VIEW-018 | API | PRV-VIEW | src/services/prvService.ts | 103 |
+| BR-PRV-DATA-005-API-PRV-PRV-VIEW-014 | API | PRV-VIEW | src/services/prvService.ts | 126 |
+| BR-PRV-DATA-005-EFFECT-PRV-PRV-VIEW-002 | EFFECT | PRV-VIEW | src/services/prvService.ts | 149 |
 | BR-PRV-DATA-005-IO-PRV-PRV-VIEW-010 | IO | PRV-VIEW | src-tauri/src/prv/epub.rs | 523 |
 | BR-PRV-DATA-005-RB-PRV-PRV-VIEW-011 | RB | PRV-VIEW | src-tauri/src/prv/mod.rs | 240 |
 | BR-PRV-DATA-005-RB-PRV-PRV-VIEW-012 | RB | PRV-VIEW | src-tauri/src/prv/mod.rs | 276 |
@@ -6848,6 +6870,10 @@
 | UTIL-PRV-PRV-VIEW-076 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-077 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-078 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-079 | src/services/prvService.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-080 | src/components/prv/pptxEngineBridge.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-081 | src/components/prv/docxEngineBridge.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-082 | src/services/tableData.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

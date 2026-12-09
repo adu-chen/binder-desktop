@@ -90,6 +90,14 @@ export interface DocxPreviewDocument {
 }
 
 /** 是否应走 PRV 原生 DOCX 只读预览（仅限非 BDocx 的原生 .docx 文件；BDocx 点击直接进 ED 编辑）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-081
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DocumentPath | out=DocxPreviewFileBoolean | does_not=own_decision
+ */
 export function isDocxPreviewFile(path: string): boolean {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   return ext === "docx" && isNativeDocxPreview(path);
@@ -330,6 +338,14 @@ class DocxPreviewCache {
 export const docxPreviewCache = new DocxPreviewCache(8);
 
 /** 失效指定路径（或全部）DOCX 预览缓存，供保存后重渲染使用。 */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-004
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=OptionalDocumentPath | out=DocxPreviewCacheInvalidated | effect=memory | does_not=own_db_truth
+ */
 export function invalidateDocxPreviewCache(path?: string): void {
   if (path) docxPreviewCache.delete(path);
   else docxPreviewCache.clear();
@@ -337,6 +353,14 @@ export function invalidateDocxPreviewCache(path?: string): void {
 
 /**
  * 通过 `prv.media_src` 读取工作区内的 `.docx` 文件并在前端完成原生解析。
+ */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-API-PRV-PRV-VIEW-022
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=DocumentPathAndAbortSignal | out=DocxPreviewData | does_not=own_decision
  */
 export async function loadDocxForPreview(
   path: string,

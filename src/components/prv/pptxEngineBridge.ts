@@ -49,6 +49,14 @@ export interface PptxPreviewDeck {
 /**
  * 是否为前端原生 PPTX 预览支持格式（.pptx 走前端 prv/pptx-parser 只读渲染）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-080
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DocumentRelPath | out=PptxFileBoolean | does_not=own_decision
+ */
 export function isPptxFile(relPath: string): boolean {
   const ext = relPath.toLowerCase().split(".").pop() ?? "";
   return ext === "pptx";
@@ -418,6 +426,14 @@ export async function openPptxForPreview(bytes: Uint8Array): Promise<PptxPreview
  * 直接将 Rust `doc.pptx_get_slide_parts` 返回的受影响页 UTF-8 XML 覆写进内存 `PackageArchive.entries`，
  * 仅重解析受影响的 1~N 页，跳过整包 Base64 IPC 传输、ZIP 解压与媒体/字体重建（实测耗时 ~1-2ms）。
  */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-003
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=PreviewDeckAndUpdatedParts | out=PatchedPreviewDeckOrNull | effect=memory | does_not=own_db_truth
+ */
 export function patchPptxPreviewSlideParts(
   prevDeck: PptxPreviewDeck,
   updatedParts: Record<string, string>,
@@ -454,6 +470,14 @@ export function patchPptxPreviewSlideParts(
  * 当 `affectedSlideParts` 仅包含具体幻灯片且页数/路径顺序与 `prevDeck` 对齐时，
  * 仅对受影响的幻灯片执行 `parseSlideFromArchive` / `getSlideNotes`，
  * 仅对新增 `ppt/media/*` 条目执行 Base64 编码，并直接复用未变页、已有 `mediaUrls` 与 `embeddedFonts`。
+ */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-API-PRV-PRV-VIEW-020
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=PreviewDeckAndRefreshOptions | out=RefreshedPreviewDeck | does_not=own_decision
  */
 export async function refreshPptxPreviewIncremental(
   prevDeck: PptxPreviewDeck | undefined,
@@ -522,6 +546,14 @@ export async function refreshPptxPreviewIncremental(
 
 /**
  * 经受控只读通道 `prv.media_src`（X-FORBID-004 守界）加载工作区内 `.pptx` 字节并解析为只读预览模型。
+ */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-API-PRV-PRV-VIEW-021
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=RelPathAndBytesLoader | out=PptxPreviewDeck | does_not=own_decision
  */
 export async function loadPptxPreviewDeck(
   relPath: string,

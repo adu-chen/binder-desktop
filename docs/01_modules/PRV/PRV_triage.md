@@ -634,3 +634,35 @@ codes: UTIL-PRV-PRV-VIEW-078
 已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-079
+文件: src/services/prvService.ts
+分类: VALID_EMPTY
+原因: isBrowserOpenablePath 为纯判定/解析（返回布尔或解析结果，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-080
+文件: src/components/prv/pptxEngineBridge.ts
+分类: VALID_EMPTY
+原因: isPptxFile 为纯判定/解析（返回布尔或解析结果，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-081
+文件: src/components/prv/docxEngineBridge.ts
+分类: VALID_EMPTY
+原因: isDocxPreviewFile 为纯判定/解析（返回布尔或解析结果，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-082
+文件: src/services/tableData.ts
+分类: VALID_EMPTY
+原因: parseCsv 为纯判定/解析（返回布尔或解析结果，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否

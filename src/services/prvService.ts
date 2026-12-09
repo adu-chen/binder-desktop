@@ -12,6 +12,14 @@ function callCommand<T>(command: string, params: Record<string, unknown>): Promi
 }
 
 /** 预览文档 → PDF asset URL（后端缓存落盘 + asset 授权，前端 convertFileSrc 生成 URL 交 iframe 加载）。 */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-API-PRV-PRV-VIEW-017
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=DocumentRelPath | out=PreviewSessionId | does_not=own_decision
+ */
 export async function previewDoc(relPath: string): Promise<string> {
   const res = await callCommand<{ format: string; abs_path: string }>("prv.preview", { relPath });
   return convertFileSrc(res.abs_path);
@@ -57,6 +65,14 @@ const BROWSER_OPENABLE_EXTS = new Set([
 ]);
 
 /** 判断文件路径是否为浏览器可直接打开渲染的 Web / PDF / 图片格式（与后端 prv::is_browser_openable_ext 保持一致）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-079
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DocumentPath | out=BrowserOpenableBoolean | does_not=own_decision
+ */
 export function isBrowserOpenablePath(path?: string | null): boolean {
   if (!path) return false;
   const idx = path.lastIndexOf(".");
@@ -83,6 +99,14 @@ export async function openExternalUrl(url: string): Promise<void> {
 }
 
 /** 导出文档为目标格式（落 workspace 内，守界）；回导出文件 rel_path。 */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-005-API-PRV-PRV-VIEW-018
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-005
+ * boundary: in=RelPathAndExportFormat | out=ExportedDocumentBytes | does_not=own_decision
+ */
 export async function exportDoc(relPath: string, format: "docx" | "html" | "md" | "txt" | "epub"): Promise<string> {
   const res = await callCommand<{ rel_path: string }>("prv.export", { relPath, format });
   return res.rel_path;
@@ -171,6 +195,14 @@ export async function openEmbeddedComponent(
   return callCommand("prv.open_component", { documentPath, reference, scripts });
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-003-API-PRV-PRV-VIEW-019
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-003
+ * boundary: in=EmbeddedComponentId | out=EmbeddedComponentClosed | does_not=own_decision
+ */
 export async function closeEmbeddedComponent(id: string): Promise<void> {
   await callCommand("prv.close_component", { id });
 }
