@@ -2050,3 +2050,163 @@ codes: UTIL-ED-ED-EDIT-280
 已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-281
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: inspectMarkdownSource 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-282
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: detectMarkdownLineEnding 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-283
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: hasMarkdownTrailingNewline 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-284
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: normalizeMarkdownBlockSpacing 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-285
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: normalizeMarkdownSemantic 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-286
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: serializeMarkdownFromHtml 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-287
+文件: src/components/ed/markdown/markdownCodec.ts
+分类: VALID_EMPTY
+原因: parseMarkdownToJSON 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-288
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: buildRichRunSpans 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-289
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: resolveWordRange 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-290
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: resolveRunRangeForSelection 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-291
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: buildRunStyleOps 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-292
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: readTableCellText 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-293
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: buildFormatPainterOps 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-294
+文件: src/components/ed/pptx/textEditMath.ts
+分类: VALID_EMPTY
+原因: buildSurgicalTextOps 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-295
+文件: src/components/ed/extensions/verticalTextLayout.ts
+分类: VALID_EMPTY
+原因: planVerticalParagraphColumnBreaks 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-296
+文件: src/components/ed/extensions/verticalTextLayout.ts
+分类: VALID_EMPTY
+原因: planVerticalPageBreaks 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-297
+文件: src/components/ed/extensions/verticalTextLayout.ts
+分类: VALID_EMPTY
+原因: normalizeTextDirection 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-298
+文件: src/components/ed/extensions/verticalTextLayout.ts
+分类: VALID_EMPTY
+原因: isVerticalTextDirection 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-299
+文件: src/components/ed/extensions/verticalTextLayout.ts
+分类: VALID_EMPTY
+原因: verticalBlockShift 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-300
+文件: src/components/ed/extensions/verticalTextLayout.ts
+分类: VALID_EMPTY
+原因: computeVerticalBlockPlacements 为纯编解码/布局/文本计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

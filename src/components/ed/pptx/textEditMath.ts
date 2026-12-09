@@ -39,6 +39,14 @@ function isWordChar(ch: string | undefined): boolean {
  * `runIndex`; field / paragraph-mark runs still advance the character cursor but are not
  * addressable by `set_run_text_style` (the backend indexes `a:r` only).
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-288
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideElementAndPlainText | out=RichRunSpanList | does_not=own_decision
+ */
 export function buildRichRunSpans(
   displayEl: SlideElement | null,
   plainText: string,
@@ -85,6 +93,14 @@ export function buildRichRunSpans(
  * Collapsed-caret word range. Whitespace and common CJK/ASCII punctuation delimit words;
  * when the caret sits on a delimiter the following word is selected instead.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-289
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PlainTextAndCaret | out=TextSelectionRange | does_not=own_decision
+ */
 export function resolveWordRange(text: string, caret: number): TextSelectionRange {
   const pos = Math.max(0, Math.min(caret, text.length));
   if (!isWordChar(text[pos]) && !isWordChar(text[pos - 1])) {
@@ -105,6 +121,14 @@ function expandWord(text: string, anchor: number): TextSelectionRange {
 }
 
 /** Runs overlapping a character selection (trimmed, sorted by document order). */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-290
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RichRunSpansAndSelection | out=RunRange | does_not=own_decision
+ */
 export function resolveRunRangeForSelection(
   spans: RichRunSpan[],
   selection: TextSelectionRange,
@@ -125,6 +149,14 @@ export function resolveRunRangeForSelection(
  *
  * Fallback: if the preview text model has no run structure, the task contract allows treating
  * the object text as one run and emitting `paragraphIndex: 0 / runIndex: 0`.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-291
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideObjectProjectionAndStyle | out=RunStyleOpList | does_not=own_decision
  */
 export function buildRunStyleOps(
   obj: SlideObjectProjection,
@@ -169,6 +201,14 @@ export function buildRunStyleOps(
  * extraction, which concatenates every `<a:t>` in the cell (paragraphs/runs, no separators).
  * Returns null when the object is not a table or the cell index is out of range.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-292
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideElementAndCell | out=TableCellText | does_not=own_decision
+ */
 export function readTableCellText(
   displayEl: SlideElement | null,
   row: number,
@@ -189,6 +229,14 @@ const PAINTER_SHAPE_KINDS = new Set(["shape", "textbox", "title"]);
  * Format painter payload: capture fill/stroke from the source and apply it to the target via
  * `set_shape_style`, then copy the text style via `set_text_style`. Inherited (`null`/absent)
  * source attributes are intentionally skipped so the target keeps its inherited values.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-293
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SourceAndTargetProjection | out=FormatPainterOpList | does_not=own_decision
  */
 export function buildFormatPainterOps(
   source: SlideObjectProjection,
@@ -238,6 +286,14 @@ export function buildFormatPainterOps(
  * 若修改区间完整落入某一个 `<a:r>` run 内部，则自动降级为 `replace_text_run`，
  * 完整保留相邻 run 的字体/颜色/加粗/超链接与 `<a:fld>` 动态字段；
  * 仅当跨 run 修改或增删段落时回退至 `set_text`。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-294
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideObjectAndTextSelection | out=SurgicalTextOpList | does_not=own_decision
  */
 export function buildSurgicalTextOps(
   obj: SlideObjectProjection,

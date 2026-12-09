@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:53:26.158Z -->
+<!-- 最后生成时间：2026-12-09T17:54:35.478Z -->
 
 ### 模块编码表
 
@@ -1802,6 +1802,12 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-397 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 122 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-398 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 141 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-311 | DATA | BR-ED-DATA-003 term_ref: TERM-ED-010, TERM-ED-011, TERM-ED-012 | src/components/ed/extensions/verticalTextLayout.ts | 2 | - |
+| UTIL-ED-ED-EDIT-295 | UTIL | [] | src/components/ed/extensions/verticalTextLayout.ts | 45 | - |
+| UTIL-ED-ED-EDIT-296 | UTIL | [] | src/components/ed/extensions/verticalTextLayout.ts | 75 | - |
+| UTIL-ED-ED-EDIT-297 | UTIL | [] | src/components/ed/extensions/verticalTextLayout.ts | 117 | - |
+| UTIL-ED-ED-EDIT-298 | UTIL | [] | src/components/ed/extensions/verticalTextLayout.ts | 132 | - |
+| UTIL-ED-ED-EDIT-299 | UTIL | [] | src/components/ed/extensions/verticalTextLayout.ts | 151 | - |
+| UTIL-ED-ED-EDIT-300 | UTIL | [] | src/components/ed/extensions/verticalTextLayout.ts | 184 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-174 | EFFECT | BR-ED-DATA-010 | src/components/ed/html/HtmlFindReplaceBar.tsx | 5 | - |
 | BR-ED-DATA-010-RB-ED-ED-EDIT-352 | RB | BR-ED-DATA-010 | src/components/ed/html/HtmlFindReplaceBar.tsx | 27 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-175 | EFFECT | BR-ED-DATA-010 | src/components/ed/html/HtmlInlinePrompt.tsx | 4 | - |
@@ -1820,8 +1826,15 @@
 | UTIL-ED-ED-EDIT-218 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 336 | - |
 | UTIL-ED-ED-EDIT-219 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 354 | - |
 | UTIL-ED-ED-EDIT-220 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 369 | - |
-| BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | BR-ED-DATA-006, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 192 | - |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | BR-ED-VERIFY-001, BR-ED-DATA-005, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 312 | - |
+| UTIL-ED-ED-EDIT-281 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 110 | - |
+| UTIL-ED-ED-EDIT-282 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 140 | - |
+| UTIL-ED-ED-EDIT-283 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 157 | - |
+| UTIL-ED-ED-EDIT-284 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 181 | - |
+| BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | BR-ED-DATA-006, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 224 | - |
+| UTIL-ED-ED-EDIT-285 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 327 | - |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | BR-ED-VERIFY-001, BR-ED-DATA-005, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 352 | - |
+| UTIL-ED-ED-EDIT-286 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 407 | - |
+| UTIL-ED-ED-EDIT-287 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 435 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-316 | DATA | BR-ED-DATA-003 | src/components/ed/noteSettings.ts | 4 | - |
 | UTIL-ED-ED-EDIT-113 | UTIL | [] | src/components/ed/pasteOptions.ts | 81 | - |
 | UTIL-ED-ED-EDIT-127 | UTIL | [] | src/components/ed/pasteOptions.ts | 160 | - |
@@ -1860,6 +1873,13 @@
 | UTIL-ED-ED-EDIT-173 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 245 | - |
 | UTIL-ED-ED-EDIT-174 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 368 | - |
 | UTIL-ED-ED-EDIT-175 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 643 | - |
+| UTIL-ED-ED-EDIT-288 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 43 | - |
+| UTIL-ED-ED-EDIT-289 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 97 | - |
+| UTIL-ED-ED-EDIT-290 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 125 | - |
+| UTIL-ED-ED-EDIT-291 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 154 | - |
+| UTIL-ED-ED-EDIT-292 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 205 | - |
+| UTIL-ED-ED-EDIT-293 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 234 | - |
+| UTIL-ED-ED-EDIT-294 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 291 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-101 | EFFECT | BR-ED-DATA-003 | src/components/ed/printLinks.ts | 18 | - |
 | UTIL-ED-ED-EDIT-083 | UTIL | [] | src/components/ed/richDocDiffAdapter.ts | 15 | - |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-340 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetClipboard.ts | 36 | - |
@@ -4136,7 +4156,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 312 |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 352 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
 
 #### BR-ED-DATA-005 term_ref: TERM-ED-006
@@ -4156,7 +4176,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 192 |
+| BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 224 |
 | BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | ED-EDIT | src/services/edService.ts | 709 |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | ED-EDIT | src/services/edService.ts | 964 |
 
@@ -4214,8 +4234,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 192 |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 312 |
+| BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 224 |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 352 |
 
 #### BR-ED-DATA-009 term_ref: TERM-ED-009
 
@@ -4461,7 +4481,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 312 |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 352 |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | ED-EDIT | src/services/edService.ts | 964 |
 
 #### BR-ENT-DATA-001
@@ -6434,6 +6454,26 @@
 | UTIL-ED-ED-EDIT-278 | src/sheet/model/ConditionalFormatting.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-279 | src/sheet/model/ConditionalFormatting.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-280 | src/sheet/interaction/XlsxProposalSummary.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-281 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-282 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-283 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-284 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-285 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-286 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-287 | src/components/ed/markdown/markdownCodec.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-288 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-289 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-290 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-291 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-292 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-293 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-294 | src/components/ed/pptx/textEditMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-295 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-296 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-297 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-298 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-299 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-300 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

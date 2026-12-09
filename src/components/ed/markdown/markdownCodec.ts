@@ -106,6 +106,14 @@ function markdownProseOnly(markdown: string): string {
     .replace(/`[^`\n]*`/g, "");
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-281
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarkdownSourceText | out=MarkdownSupportReasonList | does_not=own_decision
+ */
 export function inspectMarkdownSource(markdown: string): MarkdownSupportReason[] {
   const reasons = new Set<MarkdownSupportReason>();
   const prose = markdownProseOnly(markdown);
@@ -128,6 +136,14 @@ function extractFrontMatter(markdown: string): [string, string] {
 export type MarkdownLineEnding = "\n" | "\r\n" | "\r";
 
 /** 探测 Markdown 磁盘原文的主换行符（与 PlainTextEditor 同口径：多数决，无换行默认 LF）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-282
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarkdownSourceText | out=MarkdownLineEnding | does_not=own_decision
+ */
 export function detectMarkdownLineEnding(markdown: string): MarkdownLineEnding {
   const crlf = (markdown.match(/\r\n/g) ?? []).length;
   const cr = (markdown.match(/\r(?!\n)/g) ?? []).length;
@@ -137,6 +153,14 @@ export function detectMarkdownLineEnding(markdown: string): MarkdownLineEnding {
   return "\n";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-283
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarkdownSourceText | out=TrailingNewlineBoolean | does_not=own_decision
+ */
 export function hasMarkdownTrailingNewline(markdown: string): boolean {
   return /(?:\r\n|\r|\n)$/.test(markdown);
 }
@@ -152,6 +176,14 @@ function normalizeMarkdownEol(text: string, eol: MarkdownLineEnding): string {
  * - 表格 / 分隔线前的连续空行收敛为一个空行（MarkdownManager 会多产出一个空行）；
  * - 尾部空行由调用方按磁盘尾换行口径统一处理。
  * 表格列宽补白与 setext→ATX 属 MarkdownManager 的确定性输出，不在后处理里反推。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-284
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarkdownSourceText | out=NormalizedMarkdownText | does_not=own_decision
  */
 export function normalizeMarkdownBlockSpacing(markdown: string): string {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
@@ -291,6 +323,14 @@ function stripTrailingEmptyParagraphs(doc: JSONContent): JSONContent {
   return { ...doc, content: doc.content.slice(0, end) };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-285
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorJsonContent | out=NormalizedJsonContent | does_not=own_decision
+ */
 export function normalizeMarkdownSemantic(node: JSONContent): JSONContent {
   const source = node.type === "doc" ? stripTrailingEmptyParagraphs(node) : node;
   const normalized: JSONContent = { type: source.type };
@@ -363,6 +403,14 @@ export function serializeMarkdownDocument(
  * 非活动 Markdown 会话的后台序列化：以会话内 HTML LogicalState 重建 JSON 后复用同一 Codec 守卫。
  * front matter 不随 HTML 往返，必须从磁盘原文显式保留；序列化失败时不返回可写盘候选。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-286
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SavedHtmlAndMarkdownSource | out=MarkdownSerializeResult | does_not=own_decision
+ */
 export function serializeMarkdownFromHtml(html: string, markdownSource = ""): MarkdownSerializeResult {
   try {
     const json = generateJSON(html, codecExtensions());
@@ -383,6 +431,14 @@ export function serializeMarkdownFromHtml(html: string, markdownSource = ""): Ma
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-287
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarkdownSourceText | out=ProseMirrorJsonContent | does_not=own_decision
+ */
 export function parseMarkdownToJSON(markdown: string): JSONContent {
   return parseMarkdownModel(markdown);
 }

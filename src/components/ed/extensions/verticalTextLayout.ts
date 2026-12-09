@@ -41,6 +41,14 @@ export interface VerticalColumnSlice {
  * 当单个段落的竖排总列宽超出 `fillWidthPx` 时，按各列实测宽度在列边界切出段内分页断点，
  * 避免超长单段独占整页后溢出页边距。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-295
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=VerticalColumnSlices | out=ParagraphColumnBreakPlan | does_not=own_decision
+ */
 export function planVerticalParagraphColumnBreaks(
   columns: readonly VerticalColumnSlice[],
   fillWidthPx: number,
@@ -62,6 +70,14 @@ export function planVerticalParagraphColumnBreaks(
 
 /**
  * 按竖排单页列宽预算 `fillWidthPx` 切分分页断点（返回每个新页首块的 `from` 位置）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-296
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=VerticalBlockInputs | out=VerticalPageBreakPlan | does_not=own_decision
  */
 export function planVerticalPageBreaks(
   blocks: readonly VerticalBlockInput[],
@@ -97,6 +113,14 @@ export interface VerticalBlockPlacement {
 }
 
 /** 兼容旧版 horizontal / vertical-rl / vertical-lr 与标准 OOXML lrTb / tbRl / tbRlV / btLr。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-297
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawTextDirection | out=DocTextDirection | does_not=own_decision
+ */
 export function normalizeTextDirection(raw: string | null | undefined): DocTextDirection {
   if (raw === "tbRl" || raw === "vertical-rl") return "tbRl";
   if (raw === "tbRlV") return "tbRlV";
@@ -104,6 +128,14 @@ export function normalizeTextDirection(raw: string | null | undefined): DocTextD
   return "lrTb";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-298
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawTextDirection | out=VerticalDirectionBoolean | does_not=own_decision
+ */
 export function isVerticalTextDirection(raw: string | null | undefined): raw is TextFlowDirection {
   const norm = normalizeTextDirection(raw);
   return norm === "tbRl" || norm === "tbRlV" || norm === "btLr";
@@ -114,6 +146,14 @@ export function isVerticalTextDirection(raw: string | null | undefined): raw is 
  * - `tbRl` / `tbRlV`：从页右侧开始依次向左排布（`dx = fillWidthPx - off - extentPx`）；
  * - `btLr`：从页左侧开始依次向右排布（`dx = off`）；
  * - `dy = -off` 将块从其水平流位置拉回当页顶端齐平。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-299
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TextFlowModeAndGeometry | out=VerticalBlockShift | does_not=own_decision
  */
 export function verticalBlockShift(
   mode: TextFlowDirection,
@@ -139,6 +179,14 @@ export function verticalBlockShift(
  * - 页内非末块：`marginBottomPx = height - lineLenPx`，使下一块在流中恰好位于 `off + height`；
  * - 页内末块：`marginBottomPx = -off`，使整页净流高度严格等于 `off + (lineLenPx - off) = lineLenPx`（= 物理正文高），
  *   下一页纸张与页眉页脚坐标与水平分页 100% 一致。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-300
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=VerticalBlocksAndBreakPlan | out=VerticalBlockPlacements | does_not=own_decision
  */
 export function computeVerticalBlockPlacements(
   blocks: readonly VerticalBlockInput[],
