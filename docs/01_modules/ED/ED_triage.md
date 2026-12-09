@@ -1210,3 +1210,27 @@ codes: UTIL-ED-ED-EDIT-175
 已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-176
+文件: src/services/edLocate.ts
+分类: VALID_EMPTY
+原因: blockTextLength 为纯块内偏移/锚点计算（只读 ProseMirror 文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；锚点语义归 BR-ED-DATA-004 的查询/效果块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-177
+文件: src/services/edLocate.ts
+分类: VALID_EMPTY
+原因: resolveSelectionAnchor 为纯块内偏移/锚点计算（只读 ProseMirror 文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；锚点语义归 BR-ED-DATA-004 的查询/效果块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-178
+文件: src/services/edLocate.ts
+分类: VALID_EMPTY
+原因: getTopBlockIdByIndex 为纯块内偏移/锚点计算（只读 ProseMirror 文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；锚点语义归 BR-ED-DATA-004 的查询/效果块。
+需要人类介入: 否
+已解决: 否

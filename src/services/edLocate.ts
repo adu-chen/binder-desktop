@@ -33,6 +33,14 @@ export interface ActiveEditorBinding {
 }
 
 /** 注册当前活动编辑器实例（Editor.tsx onCreate/卸载调用）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-401
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=ActiveEditorInstanceOrNull | out=RegisteredActiveEditor | effect=memory | does_not=own_document_truth
+ */
 export function registerEditor(editor: Editor | null): void {
   activeEditor = editor;
   activeEditorBinding = null;
@@ -41,6 +49,14 @@ export function registerEditor(editor: Editor | null): void {
 }
 
 /** 取当前注册的编辑器实例（进程内受控查询共用；样式协议 edStyleOps 消费）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-388
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NoInput | out=ActiveEditorInstanceOrNull | does_not=own_decision
+ */
 export function getActiveEditor(): Editor | null {
   return activeEditor;
 }
@@ -58,6 +74,14 @@ export interface ActiveSaveOutcome {
 let activeSaveHandler: (() => Promise<ActiveSaveOutcome>) | null = null;
 
 /** 注册当前活动编辑器的保存处理器（Editor.tsx 调用；卸载时传 null 解除注册）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-402
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=SaveHandlerOrNull | out=RegisteredSaveHandler | effect=memory | does_not=bypass_conflict_policy
+ */
 export function registerActiveSaveHandler(fn: (() => Promise<ActiveSaveOutcome>) | null): void {
   activeSaveHandler = fn;
 }
@@ -196,6 +220,14 @@ export function charOffsetInBlock(block: PMNode, posInContent: number): number {
 }
 
 /** 块的纯文本总长（偏移上界）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-176
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorBlockNode | out=BlockPlainTextLength | does_not=own_decision
+ */
 export function blockTextLength(block: PMNode): number {
   return block.textBetween(0, block.content.size, undefined, LEAF_CHAR).length;
 }
@@ -277,6 +309,14 @@ function findBlockById(doc: PMNode, blockId: string): { node: PMNode; pos: numbe
  * 单块选区：{blockId, start, end}（块内纯文本偏移）；跨块选区在保持首块兼容字段的同时
  * 附带完整有序 blockIds 与末块 endOffset（text 为完整选区文本）。折叠/无 blockId 块 → null。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-177
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocAndOffsets | out=ResolvedSelectionAnchor | does_not=own_decision
+ */
 export function resolveSelectionAnchor(
   doc: PMNode,
   from: number,
@@ -346,6 +386,14 @@ export function resolveSelectionAnchor(
 /** 按当前块列表的 0 起块号解析稳定 blockId；用于 text/md 的 propose_edit block_index 回连编辑器锚。
  *  审计修复（2026-07-25 · A+D 补充）：改用 flat block 列表（descendants 收集所有有 blockId 的节点），
  *  支持定位嵌套在 orderedList/table 等容器内的内容块。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-178
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocAndTopIndex | out=TopBlockIdOrNull | does_not=own_decision
+ */
 export function getTopBlockIdByIndex(doc: PMNode, index: number): string | null {
   if (!Number.isInteger(index) || index < 0) return null;
   const blocks: PMNode[] = [];
@@ -431,24 +479,56 @@ export function findTopBlockSnapshotById(doc: PMNode, blockId: string): BlockSna
 }
 
 /** 从当前注册编辑器解析 0 起块号对应的稳定 blockId；无活动编辑器或越界时返回 null。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-389
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ActiveDocumentTopIndex | out=ActiveBlockIdOrNull | does_not=own_decision
+ */
 export function getActiveBlockIdByIndex(index: number): string | null {
   const ed = activeEditor;
   if (!ed) return null;
   return getTopBlockIdByIndex(ed.state.doc, index);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-390
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ActiveDocumentTopIndex | out=BlockSnapshotOrNull | does_not=own_decision
+ */
 export function getActiveBlockSnapshotByIndex(index: number): BlockSnapshot | null {
   const ed = activeEditor;
   if (!ed) return null;
   return getTopBlockSnapshotByIndex(ed.state.doc, index);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-391
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=BlockId | out=BlockSnapshotOrNull | does_not=own_decision
+ */
 export function getActiveBlockSnapshotById(blockId: string): BlockSnapshot | null {
   const ed = activeEditor;
   if (!ed) return null;
   return findTopBlockSnapshotById(ed.state.doc, blockId);
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-392
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditFormatAndContentFormat | out=ActiveDocumentContentOrNull | does_not=own_decision
+ */
 export function getActiveDocumentContent(format: EditFormat, contentFormat?: ContentFormat): string | null {
   if (format === "html_file") return readActiveHtmlSource?.() ?? null;
   if (format === "text" && readActivePlainTextSource) return readActivePlainTextSource();
@@ -661,12 +741,28 @@ function domSelectionFallback(): SelectionRef | null {
  * 捕获当前编辑器选区 → 引用（PI-AG-09F / PI-ED-10 升级）：优先 PM 精确字符锚，回落 DOM 块级。
  * 保留旧函数名兼容既有消费方（Composer）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-393
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=NoInput | out=SelectionRefOrNull | does_not=own_decision
+ */
 export function captureSelectionRef(): SelectionRef | null {
   return getSelectionRef();
 }
 
 /** 在当前编辑器实时定位块（可选字符锚区间校验，BR-ED-DATA-001/004）：
  *  块不存在 → anchor_lost；带区间且 end 超块文本长（偏移越界）→ anchor_lost。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-394
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=BlockIdAndOptionalRange | out=LocateResult | does_not=own_decision
+ */
 export function locateBlock(
   blockId: string | undefined | null,
   range?: { start: number; end: number },
@@ -711,6 +807,14 @@ function queryBlockElement(blockId: string, root: ParentNode | null = typeof doc
 }
 
 /** 定位并滚动到当前编辑器中的块；只移动视图/光标，不改文档内容。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-403
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=BlockId | out=LocateResult | effect=dom | does_not=own_decision
+ */
 export function revealBlock(blockId: string | undefined | null): LocateResult {
   if (!blockId) return "anchor_lost";
   const ed = activeEditor;
@@ -769,6 +873,14 @@ interface WritableTransferLike extends TransferLike {
   setData(type: string, data: string): void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-404
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=DataTransferAndRelPath | out=DocRefPayloadWritten | effect=dom | does_not=write_disk
+ */
 export function writeDocRefData(dataTransfer: WritableTransferLike, relPath: string): void {
   const payload: DocRefPayload = { relPath };
   writeReferencePayloadData(dataTransfer, makeDocReference(relPath));
@@ -776,6 +888,14 @@ export function writeDocRefData(dataTransfer: WritableTransferLike, relPath: str
   dataTransfer.setData("text/plain", relPath);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-395
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=DataTransfer | out=DocRefPayloadOrNull | does_not=own_decision
+ */
 export function readDocRefData(dataTransfer: TransferLike): DocRefPayload | null {
   const raw = dataTransfer.getData(DOC_REF_MIME);
   if (!raw) return null;
@@ -787,12 +907,28 @@ export function readDocRefData(dataTransfer: TransferLike): DocRefPayload | null
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-405
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=DataTransferAndSelectionRef | out=SelectionRefPayloadWritten | effect=dom | does_not=write_disk
+ */
 export function writeSelectionRefData(dataTransfer: WritableTransferLike, ref: SelectionRef): void {
   writeReferencePayloadData(dataTransfer, makeSelectionReference(ref));
   dataTransfer.setData(SELECTION_REF_MIME, JSON.stringify(ref));
   dataTransfer.setData("text/plain", ref.text);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-396
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=DataTransfer | out=SelectionRefOrNull | does_not=own_decision
+ */
 export function readSelectionRefData(dataTransfer: TransferLike): SelectionRef | null {
   const raw = dataTransfer.getData(SELECTION_REF_MIME);
   if (!raw) return null;
