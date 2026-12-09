@@ -155,3 +155,74 @@ codes: UTIL-ED-ED-EDIT-018
 需要人类介入: 否
 已解决: 否
 
+codes: UTIL-ED-ED-EDIT-019
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: pinnedFloatPage 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-020
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: anchorBoxLift 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-021
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: computePageSlices 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-022
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: computeSectionedSlices 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-023
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: insertParityBlanks 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-024
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: sectionFirstPages 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-025
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: pageAt 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-026
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: visiblePageCount 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-027
+文件: src/documentLayout/pagination-slices.ts
+分类: VALID_EMPTY
+原因: pageStartBlocks 为纯分页切片计算（切片边界/页索引/可见页数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否

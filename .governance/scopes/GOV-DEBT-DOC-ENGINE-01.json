@@ -16,13 +16,13 @@
     ".governance/block-unannotated-baseline.json",
     "src/docxEngine/parse-props.ts",
     "src/documentLayout/pagination-sections.ts",
-    "docs/01_modules/ED/ED_triage.md"
+    "docs/01_modules/ED/ED_triage.md",
+    "src/documentLayout/pagination-slices.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 4-5 共 226 条未标注符号待处理（v2SessionStore 26、其余 200）。",
-    "批次 3（pagination-sections 19 条）已交付：18 UTIL + 1 EFFECT（assignSections 绑定 BR-ED-DATA-003）。",
-    "含策略分支的文件仍需逐函数复核，不整文件机械判定。"
+    "批次 5-6 共 215 条未标注符号待处理（v2SessionStore 26、其余 189）。",
+    "批次 4（pagination-slices 11 条）已交付：9 UTIL + 2 EFFECT（applyLiftTops/markTableSeamSlices 绑定 BR-ED-DATA-003）。"
   ]
 }

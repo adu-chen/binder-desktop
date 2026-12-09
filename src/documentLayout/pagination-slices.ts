@@ -13,6 +13,14 @@ import type {
  * Page owning a page-pinned float: the page its anchor lands on (anchorTop and
  * slices share gapless virtual coordinates); out-of-range anchors clamp.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-019
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSliceListAndAnchorTopPx | out=PinnedFloatPageIndex | does_not=own_decision
+ */
 export function pinnedFloatPage(slices: PageSlice[], anchorTop: number): number {
   const idx = slices.findIndex((s) => anchorTop >= s.start && anchorTop < s.end)
   if (idx >= 0) return idx
@@ -24,6 +32,14 @@ export function pinnedFloatPage(slices: PageSlice[], anchorTop: number): number 
  * [winStart, winEnd] (Word keeps a box on its anchor's page): a box above the
  * window top comes down onto it, one past the window bottom moves up, never
  * above the top.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-020
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BoxBoundsAndWindowRange | out=BoxLiftPx | does_not=own_decision
  */
 export function anchorBoxLift(
   top: number,
@@ -44,6 +60,14 @@ export const TABLE_SEAM_PX = 1
 
 /** open each page's clip window above its start by the part of a lifted block
  *  (negative text-relative w:tblpY table) that hangs above the page's first block */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-359
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PageSliceListAndBlockBoxList | out=SlicesWithLiftedTops | effect=memory | does_not=mutateDocumentModelOrDirtyState
+ */
 export function applyLiftTops(slices: PageSlice[], blocks: BlockBox[]): void {
   const lifted = blocks.filter((b) => b.liftPx)
   if (lifted.length === 0) return
@@ -66,6 +90,14 @@ export function applyLiftTops(slices: PageSlice[], blocks: BlockBox[]): void {
  * draws the cut row's bottom border on the outgoing page and the next row's top
  * border on the incoming one (probe 2026-09-05).
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-360
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PageSliceListAndBlockBoxList | out=SlicesMarkedAtTableSeams | effect=memory | does_not=mutateDocumentModelOrDirtyState
+ */
 export function markTableSeamSlices(slices: PageSlice[], blocks: BlockBox[]): void {
   let bi = 0
   for (let i = 1; i < slices.length; i++) {
@@ -86,6 +118,14 @@ export function markTableSeamSlices(slices: PageSlice[], blocks: BlockBox[]): vo
  *  with less, the anchor itself moves to the next page like any line */
 const BAND_KEEP_MIN_H = 14
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-021
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndContentHeightAndTotalHeight | out=PageSliceList | does_not=own_decision
+ */
 export function computePageSlices(
   blocks: BlockBox[],
   contentHeight: number,
@@ -116,6 +156,14 @@ function lineCut(block: BlockBox, pageStart: number, limit: number): number | nu
   return cut
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-022
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndSectionGeomsAndTotalHeight | out=SectionedPageSliceList | does_not=own_decision
+ */
 export function computeSectionedSlices(
   blocks: BlockBox[],
   geoms: SectionGeom[],
@@ -1508,6 +1556,14 @@ function _hardCutLines(
  * first page has the wrong physical parity. Parity is approximated by physical
  * page order (1-based) — exact when page numbers run from 1.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-023
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSliceListAndSectionGeoms | out=ParityBlankInsertedSliceList | does_not=own_decision
+ */
 export function insertParityBlanks(slices: PageSlice[], geoms: SectionGeom[]): PageSlice[] {
   if (!geoms.some((g) => g.startType === 'evenPage' || g.startType === 'oddPage')) return slices
   const out: PageSlice[] = []
@@ -1526,6 +1582,14 @@ export function insertParityBlanks(slices: PageSlice[], geoms: SectionGeom[]): P
 }
 
 /** Whether each page is the first page of its section (for section-level titlePg) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-024
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSliceList | out=SectionFirstPageFlags | does_not=own_decision
+ */
 export function sectionFirstPages(slices: PageSlice[]): boolean[] {
   let prev = -1
   return slices.map((s) => {
@@ -1536,6 +1600,14 @@ export function sectionFirstPages(slices: PageSlice[]): boolean[] {
 }
 
 /** Page containing content-area Y (1-based) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-025
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSliceListAndVerticalOffsetPx | out=PageIndexAtOffset | does_not=own_decision
+ */
 export function pageAt(slices: PageSlice[], y: number): number {
   let page = 1
   for (let i = 1; i < slices.length; i++) {
@@ -1548,6 +1620,14 @@ export function pageAt(slices: PageSlice[], y: number): number {
  * Pages the user can see: an even/odd-section parity blank shares its start with the
  * neighbouring slice and draws no page, so NUMPAGES, the status bar, and the gap
  * header/footer widgets all count only distinct slice starts (up to `upTo` slices).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-026
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSliceListAndVisibleLimit | out=VisiblePageCount | does_not=own_decision
  */
 export function visiblePageCount(slices: PageSlice[], upTo = slices.length): number {
   let n = 0
@@ -1567,6 +1647,14 @@ export function visiblePageCount(slices: PageSlice[], upTo = slices.length): num
 /**
  * Index of each non-first-page page-leading block (a page gap should be inserted before it).
  * Hard pixel-cut boundaries (inside over-page big blocks, with no matching block) are skipped.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-027
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndPageSliceList | out=PageStartBlockIndexList | does_not=own_decision
  */
 export function pageStartBlocks(blocks: BlockBox[], slices: PageSlice[]): number[] {
   const starts: number[] = []
