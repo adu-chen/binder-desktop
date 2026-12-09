@@ -151,6 +151,14 @@ export type AgTurnEvent = AgTurnEventEnvelope & (
 export const AGENT_EDIT_RUNTIME_PROFILE = "agent-edit-1.0" as const;
 
 /** Fail closed on a present but invalid receipt; absence alone is legacy-compatible. */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-021
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=RawReceiptAndIdentity | out=ValidatedToolCallReceipt | does_not=own_decision
+ */
 export function validateToolCallReceipt(raw: unknown, identity: {
   workspaceId: string; sessionId: string; turnId: string; toolCallId: string; toolName: string;
 }, success: boolean, evidenceIds: string[]): ToolCallReceiptV1 {
@@ -291,6 +299,14 @@ function mergeReferencePayloads(...groups: ReferencePayload[][]): ReferencePaylo
 
 
 
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-API-AG-AG-TURN-001
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * boundary: in=NoInput | out=SessionsMetadataPersisted | does_not=own_db_truth | consumer=BR-AG-PERSIST-001
+ */
 export async function persistAgentSessionsMetadata(): Promise<void> {
   const { sessions, activeSessionId } = agStore.getSnapshot();
   const persistedSessions = sessions.filter((s) => !s.placeholder);
@@ -359,11 +375,27 @@ export interface UnresolvedEffectBlocker {
 }
 
 /** 列出阻塞当前 workspace 写入的未结算/效果未知能力（只读）。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-002-API-AG-AG-TURN-011
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-002
+ * boundary: in=NoInput | out=UnresolvedEffectList | does_not=own_db_truth | consumer=BR-AG-STATE-002
+ */
 export async function listUnresolvedEffects(): Promise<UnresolvedEffectBlocker[]> {
   return dispatchCall<UnresolvedEffectBlocker[]>("ag.list_unresolved_effects", {});
 }
 
 /** 人工核对工作区后解除历史未结算阻塞；不重放任何操作。返回已解除数量。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-002-EFFECT-AG-AG-TURN-123
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-002
+ * boundary: in=OptionalEffectKeys | out=AcknowledgedEffects | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-002
+ */
 export async function acknowledgeEffects(
   keys?: Array<{ sessionId: string; turnId: string; toolCallId: string }>,
 ): Promise<number> {
@@ -372,6 +404,14 @@ export async function acknowledgeEffects(
 }
 
 /** 查询会话受限任务实例（SM-AG-04 状态/步骤，倒序）；映射为 TaskRunView 投影到 agStore。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-008-API-AG-AG-TURN-008
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-SYS-STATE-008
+ * boundary: in=SessionId | out=TaskRunViewList | does_not=own_db_truth | consumer=BR-SYS-STATE-008
+ */
 export async function listSessionTaskRuns(sessionId: string): Promise<TaskRunView[]> {
   const runs = await dispatchCall<TaskRunDto[]>("ag.list_task_runs", { sessionId });
   return runs.map((r) => ({
@@ -417,6 +457,14 @@ function scheduleTaskProgressRefresh(sessionId: string): void {
 }
 
 /** 刷新会话 TaskRun 摘要（回合 done/error 后 + 历史恢复时；查询失败不阻塞，best-effort）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-008-EFFECT-AG-AG-TURN-120
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-SYS-STATE-008
+ * boundary: in=SessionId | out=RefreshedTaskRuns | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-008
+ */
 export async function refreshSessionTaskRuns(sessionId: string): Promise<void> {
   const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
@@ -1233,6 +1281,14 @@ interface TaskPlanDto {
 }
 
 /** 按 task_run_id 查询当前 route revision 的 TaskPlan 只读投影。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-008-API-AG-AG-TURN-009
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-SYS-STATE-008
+ * boundary: in=TaskRunId | out=TaskPlanViewList | does_not=own_db_truth | consumer=BR-SYS-STATE-008
+ */
 export async function listPlansByRun(taskRunId: string): Promise<TaskPlanView[]> {
   const plans = await dispatchCall<TaskPlanDto[]>("ag.list_plans", { taskRunId });
   return plans.map((p) => ({
@@ -1246,6 +1302,14 @@ export async function listPlansByRun(taskRunId: string): Promise<TaskPlanView[]>
 }
 
 /** AG-1.0-TASKRUN-REWORK-INTENT-01：刷新会话任务计划（回合 done/error 后；查询失败不阻塞，best-effort）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-008-EFFECT-AG-AG-TURN-121
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-SYS-STATE-008
+ * boundary: in=SessionId | out=RefreshedSessionPlans | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-008
+ */
 export async function refreshSessionPlans(sessionId: string): Promise<void> {
   const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
@@ -1266,6 +1330,14 @@ export async function refreshSessionPlans(sessionId: string): Promise<void> {
 const hydratingSessions = registerWorkspaceCollection(new Map<string, Promise<void>>());
 const TURN_EVENT_HYDRATION_CONCURRENCY = 6;
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-122
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SessionId | out=EnsuredSessionTurns | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function ensureAgentSessionTurns(sessionId: string): Promise<void> {
   const existing = hydratingSessions.get(sessionId);
   if (existing) return existing;
@@ -1414,6 +1486,14 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
 }
 
 /** Channel 中断后的安全补流入口；事件仍由相同 seq reducer 去重与终态冻结。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-010
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=TurnIdAndAfterSeq | out=AgTurnEventList | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function listTurnEvents(turnId: string, afterSeq = 0): Promise<AgTurnEvent[]> {
   return dispatchCall<AgTurnEvent[]>("ag.list_turn_events", { turnId, afterSeq });
 }
@@ -1528,6 +1608,14 @@ export interface CompactSessionOptions {
  * 走异步直调命令（LLM 等待不阻塞同步 dispatch）；只改 Model View 检查点，UI 消息流保持完整。
  * 模型失败/离线时后端降级为确定性摘要，返回 mode 供 UI 诚实区分。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-002
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SessionIdAndOptions | out=CompactedSession | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function compactSession(
   sessionId: string,
   options?: CompactSessionOptions,
@@ -1562,6 +1650,14 @@ export interface ForkSessionResult {
 }
 
 /** AG-SESSION-UX-FORK-01：创建会话分支；原会话不做任何修改，返回新分支供 UI 切换。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-003
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SourceSessionIdAndTitle | out=ForkedSession | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function forkSession(sourceSessionId: string, title?: string): Promise<ForkSessionResult> {
   const res = await dispatchCall<ForkSessionResult>("ag.fork_session", {
     sourceSessionId,
@@ -1571,6 +1667,14 @@ export async function forkSession(sourceSessionId: string, title?: string): Prom
   return res;
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-API-AG-AG-TURN-004
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * boundary: in=NoInput | out=HydratedHistory | does_not=own_db_truth | consumer=BR-AG-PERSIST-001
+ */
 export async function hydrateAgentHistory(): Promise<void> {
   const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
@@ -1594,12 +1698,28 @@ export async function hydrateAgentHistory(): Promise<void> {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-116
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=NoInput | out=NewSessionId | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function newAgentSession(): string {
   const id = agStore.newSession();
   void persistAgentSessionsMetadata();
   return id;
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-117
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SessionId | out=ActiveSessionSwitched | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function switchAgentSession(id: string): void {
   agStore.switchSession(id);
   void ensureAgentSessionTurns(id).catch((error) => {
@@ -1608,6 +1728,14 @@ export function switchAgentSession(id: string): void {
   void persistAgentSessionsMetadata();
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-118
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SessionId | out=SessionClosed | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function closeAgentSession(id: string): void {
   agStore.closeSession(id);
   void persistAgentSessionsMetadata();
@@ -1616,6 +1744,14 @@ export function closeAgentSession(id: string): void {
 const turnSaveChain = registerWorkspaceCollection(new Map<string, Promise<void>>());
 
 /** 切换/关闭工作区时取消在途回合并通过 resetWorkspaceRuntime() 统一推进 epoch、清空全部已注册工作区集合。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-119
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=NoInput | out=ServiceStateReset | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function resetAgServiceState(): void {
   for (const [sessionId, turnId] of Object.entries(agStore.getSnapshot().activeTurns)) {
     void invoke("ag_cancel_turn", { sessionId, turnId }).catch(() => undefined);
@@ -1624,6 +1760,14 @@ export function resetAgServiceState(): void {
   resetDevLogQueue();
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-005
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SessionId | out=SessionDeleted | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function deleteAgentSession(sessionId: string): Promise<void> {
   const hasParkedDecision = [...decisionTurns.values()]
     .some((decision) => decision.sessionId === sessionId);
@@ -2920,6 +3064,14 @@ async function startTurnWithOptions(
 }
 
 /** Phase 4 · 运行中轻量补充纠偏：不强杀当前回合，将用户补充写入后端 SteerInbox，在下一步平滑生效。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-006
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SteerTextAndTarget | out=SteeredTurn | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function steerActiveTurn(
   text: string,
   references: ReferencePayload[] = [],
@@ -2947,6 +3099,14 @@ export async function steerActiveTurn(
 }
 
 /** 取消后端真实活动回合；成功返回只表示取消信号已送达，最终状态以 Channel 终态为准。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-007
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=OptionalSessionId | out=CancelledTurn | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export async function cancelActiveTurn(targetSessionId?: string): Promise<void> {
   const snapshot = agStore.getSnapshot();
   const sessionId = targetSessionId ?? snapshot.activeSessionId;

@@ -170,3 +170,11 @@ codes: UTIL-AG-AG-TURN-020
 已采取动作: 保留纯工具标注；代理上下文语义归调用方与 BR-AG-DATA-008 / BR-AG-STATE-001。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-AG-AG-TURN-021
+文件: src/services/agService.ts
+分类: VALID_EMPTY
+原因: validateToolCallReceipt 为纯载荷校验（返回校验结果，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；工具回执语义归 BR-AG-STATE-002 的行为块。
+需要人类介入: 否
+已解决: 否
