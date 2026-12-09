@@ -50,6 +50,14 @@ export interface ListOpenAppsResult {
 }
 
 /** 本地打开：支持 auto / default / browser / reveal / 指定白名单 app（只读查看，X-FORBID-004 守界）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-012-API-PRV-PRV-VIEW-024
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-SYS-DATA-012
+ * boundary: in=DocumentRelPathAndOptions | out=OpenedExternalTarget | does_not=own_db_truth | consumer=BR-SYS-DATA-012
+ */
 export async function openExternal(
   relPath: string,
   options?: OpenExternalOptions,
@@ -81,11 +89,27 @@ export function isBrowserOpenablePath(path?: string | null): boolean {
 }
 
 /** 探测本机已安装且可用于打开该文件的候选应用列表与浏览器直开支持度（只读探测）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-012-API-PRV-PRV-VIEW-025
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-SYS-DATA-012
+ * boundary: in=DocumentRelPath | out=OpenAppList | does_not=own_db_truth | consumer=BR-SYS-DATA-012
+ */
 export async function listOpenApps(relPath: string): Promise<ListOpenAppsResult> {
   return callCommand<ListOpenAppsResult>("prv.list_open_apps", { relPath });
 }
 
 /** 外部超链接跳转：桌面端经 prv.open_url 调系统默认浏览器打开，Web/测试环境回退 window.open。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-012-API-PRV-PRV-VIEW-026
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-SYS-DATA-012
+ * boundary: in=ExternalUrl | out=UrlOpened | does_not=own_db_truth | consumer=BR-SYS-DATA-012
+ */
 export async function openExternalUrl(url: string): Promise<void> {
   const trimmed = url.trim();
   if (!trimmed) return;

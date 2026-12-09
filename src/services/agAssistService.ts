@@ -5,6 +5,14 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
  * BYOK：把 provider 密钥一次性上送 dev 网关代持（PI-BYOK-DEV-01）。
  * 客户端不持久化、不回显——密钥经后端 ent::byok 送网关后即清零（X-FORBID-001）。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-011-API-AG-AG-TURN-017
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-011
+ * boundary: in=ProviderAndSecret | out=StoredByokKey | does_not=own_db_truth | consumer=BR-AG-DATA-011
+ */
 export async function uploadByok(provider: string, key: string): Promise<void> {
   await invoke("byok_upload", { provider, key });
 }
@@ -21,6 +29,14 @@ export interface PresetModelDto {
 }
 
 /** 拉取预设模型清单（AG-MODEL-CATALOG / TERM-AG-010）：经后端 ent::gateway fetch_preset_models。 */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-011-QUERY-AG-AG-TURN-081
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-011
+ * boundary: in=NoInput | out=PresetModelList | does_not=own_db_truth | consumer=BR-AG-DATA-011
+ */
 export async function listPresetModels(forceRefresh = false): Promise<PresetModelDto[]> {
   const models = await invoke<PresetModelDto[]>("list_models", { forceRefresh });
   return Array.isArray(models) ? models : [];
@@ -33,12 +49,28 @@ export interface ByokProviderStatus {
 }
 
 /** 查询已配置 BYOK provider 状态（AG-MODEL-CATALOG / PI-GW-02）。 */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-011-QUERY-AG-AG-TURN-082
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-011
+ * boundary: in=NoInput | out=ByokProviderList | does_not=own_db_truth | consumer=BR-AG-DATA-011
+ */
 export async function byokListProviders(): Promise<ByokProviderStatus[]> {
   const providers = await invoke<ByokProviderStatus[]>("byok_list_providers");
   return Array.isArray(providers) ? providers : [];
 }
 
 /** 删除指定 provider 的 BYOK 密钥（立即生效）。 */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-011-API-AG-AG-TURN-018
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-011
+ * boundary: in=ProviderId | out=DeletedByokKey | does_not=own_db_truth | consumer=BR-AG-DATA-011
+ */
 export async function byokDeleteKey(provider: string): Promise<void> {
   await invoke("byok_delete_key", { provider });
 }
@@ -54,6 +86,14 @@ export interface ByokConnectionTestResult {
 }
 
 /** AE-FOLLOWUP-02 · 测试当前用户已配置 BYOK provider 的真实上游连通性（零密钥参数）。 */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-011-API-AG-AG-TURN-019
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-011
+ * boundary: in=ProviderAndCredential | out=ConnectionTestResult | does_not=own_db_truth | consumer=BR-AG-DATA-011
+ */
 export async function byokTestConnection(
   provider: string,
   model?: string,
@@ -168,6 +208,14 @@ export type AssistFinishEvent = "accept" | "dismiss" | "anchor_lost";
 
 /**
  * 回写 SM-AG-03 终态。该命令只广播辅助回合生命周期，不修改编辑器内容。
+ */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-011-EFFECT-AG-AG-TURN-128
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-011
+ * boundary: in=AssistSessionId | out=FinishedAssist | effect=memory | does_not=own_db_truth | consumer=BR-AG-DATA-011
  */
 export async function finishAssist(requestId: string, event: AssistFinishEvent): Promise<void> {
   try {

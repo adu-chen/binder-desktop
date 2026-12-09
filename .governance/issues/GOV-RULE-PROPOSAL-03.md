@@ -5,7 +5,7 @@
 - **Task Type**: `GOVERNANCE_CHANGE`
 - **Governance Phase**: `PLANNING`
 - **Decision Basis**: 2026-12-09 人类要求出草案：AG/PRV 剩余无规则块集中补规则。
-- **状态**: 提案待批准。批准前不改任何受保护文档。
+- **状态**: **已批准并落地**（2026-12-09，人类「全批」）：4 条规则写入 AG/SYS 设计文档，19 条符号已标注，4 条规则各有 `covers:` 测试。
 
 ## 1. 背景
 

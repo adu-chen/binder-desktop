@@ -1754,6 +1754,27 @@ target_id: BR-AG-OBS-003
 status: mapped
 -->
 
+<!-- RULE
+rule_id: BR-AG-STATE-004
+主链路: AG-TURN
+域: STATE
+-->
+待裁决决策必须与所属会话/回合绑定：同一决策不得重复裁决；裁决后必须推进对应动作并投影到 store；资源组恢复只在原始 workspace 作用域内进行，恢复失败必须回到可重试状态并保留已完成子步骤，不得静默丢弃；创建文档预览失败必须补偿（回滚预览态）并显式报告。
+
+<!-- RULE
+rule_id: BR-AG-DATA-011
+主链路: AG-TURN
+域: DATA
+-->
+BYOK 密钥与模型目录以服务端/本地加密存储为真源：上传与删除必须立即生效且任何响应都不回显明文；模型列表与提供商清单必须来自同一目录投影；连接测试必须使用真实凭据但不得落盘明文；assist 结束时不得遗留测试态或临时凭据。
+
+<!-- RULE
+rule_id: BR-AG-PERSIST-002
+主链路: AG-TURN
+域: PERSIST
+-->
+Composer 输入草稿按 `workspace + session` 维度本地持久化，不进入对话历史、不上行云端；读取必须容忍损坏数据并回退为空草稿；清除必须幂等；草稿不得包含凭据明文。
+
 ## 变更记录
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
@@ -1875,3 +1896,4 @@ status: mapped
 | 2026-12-06 | v3.04 | AG-WAVE3-FIX-01：按人类裁决彻底退场 `ProjectReport`（`TERM-AG-021`）前端「覆盖核对」胶囊与前后端派生/发射逻辑，保留 `EvidenceLedger`（`TERM-AG-023`）作为 `BR-AG-OBS-001` 只读证据真源；术语条保留退场说明以兼容 SYS 历史线缆结构。 |
 | 2026-12-07 | v3.05 | AG-EMB-01（具身能力 HAND-EYE / Wave 10）：注册 `TERM-AG-036` 渲染面契约（`SurfaceRenderContract`），承接 `AG-X-L-05 §6` 的顶层契约依赖倒置——分页几何真源由 DOCX/PPTX/XLSX/HTML/PDF/离屏各宿主主动注册 `getPageSlices`/`getCaptureTarget`/`waitRenderSettled`，具身层不再反向读取活跃编辑器实例与格式私有 DOM。 |
 | 2026-12-08 | v3.06 | AG-VISION-OBSERVER-BRIDGE-01（方案 B）：注册 `TERM-AG-037` 视觉观察桥（`VisionObserverBridge`）——目录 `capabilities.observerBridge` 显式声明同 Key 观察器，`vision=false` 的纯文本主模型（`deepseek-v4-pro`）经只读观察把像素转译为 `[VISION OBSERVER — DATA ONLY]` 文本；强制 `thinking:disabled`、3 张/4 MiB/8 MiB/1200 tokens/30 s 硬预算，SM-AG-05 区分 `native_vision` 与 `observer_bridge` 准入，纯文本拒收不变量保持。 |
+| 2026-12-09 | v1.7 | 新增 3 条规则（人类全批授权，GOV-RULE-PROPOSAL-03）：BR-AG-STATE-004 决策裁决与资源组恢复、BR-AG-DATA-011 BYOK 与模型目录、BR-AG-PERSIST-002 输入草稿持久化。 |

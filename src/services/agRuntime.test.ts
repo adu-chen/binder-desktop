@@ -1,3 +1,5 @@
+// covers: BR-AG-STATE-004
+// covers: BR-AG-PERSIST-002
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { closeStore } from "../store/closeStore";
 import { modelKey, modelStore } from "../store/modelStore";

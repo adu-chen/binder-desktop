@@ -218,6 +218,14 @@ const ACTIVE_SNAPSHOT_WAIT_MS = 800;
 const ACTIVE_SNAPSHOT_POLL_MS = 25;
 
 /** 经统一 dispatch 信封调命令（非流式），PI-AG-09G。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-012-API-AG-AG-TURN-020
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-012
+ * boundary: in=CommandNameAndParams | out=CommandResult | does_not=own_db_truth | consumer=BR-SYS-DATA-012
+ */
 export async function dispatchCall<T>(command: string, params: Record<string, unknown>): Promise<T> {
   const request = { command, correlation_id: `agd-${Date.now()}-${(dseq += 1)}`, params };
   const resp = await invoke<{ result?: T; error?: { code: string; message: string } }>("dispatch", { request });

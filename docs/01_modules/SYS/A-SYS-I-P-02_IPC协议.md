@@ -335,6 +335,13 @@ rule_id: BR-SYS-OBS-003
 前端跨组件事件必须经统一事件总线（`binderEvents`）广播：事件名来自封闭枚举；广播同步派发给当次订阅者，
 单个订阅者异常必须隔离、不得中断其余订阅者；载荷只允许不可变 DTO，禁止透传 store 快照、DOM 节点或后端字节。
 
+<!-- RULE
+rule_id: BR-SYS-DATA-012
+主链路: IPC-CALL
+域: DATA
+-->
+打开外部程序或 URL 必须经统一 IPC 包装，目标路径与协议必须落在允许清单内；调用失败必须回明确错误（与 BR-SYS-OBS-002 的错误形状一致），不得静默吞掉；通用 dispatch 包装不得绕过命令白名单，也不得把调用方内部对象直接透传给后端。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -346,3 +353,4 @@ rule_id: BR-SYS-OBS-003
 | 2026-11-28 | v1.4 | AGENT-ACTION-ENGINE-V2 G2：新增 §5.3 统一应用动作总线与 `sys_sync_ui_action_availability` 握手协议、链路 `SYS-ACTION-BUS`（active）、规则 `BR-SYS-VERIFY-003` 与 `REQ-SYS-014` 映射。 |
 | 2026-12-06 | v1.5 | SYS-UPG-01 协议真值收口：新增 §3.1 双轨 IPC 准入规则与全部直调 `#[tauri::command]` 登记清单（含 `sys_sync_ude_op_catalog` / `ag_offscreen_ready`）并由 Rust 守卫测试锁死；§5/§10 关闭 SY-02 物理传输选型债务；§5.2 `SYS-UI-BRIDGE` 链由 `planned` 转正为 `active` 并绑定真实集成测试。 |
 | 2026-12-09 | v1.6 | 新增 BR-SYS-OBS-003（前端事件总线广播契约）并在 BR-SYS-VERIFY-003 补充前端命令处理器注册条款（人类全批授权，GOV-RULE-PROPOSAL-01）。 |
+| 2026-12-09 | v1.7 | 新增 BR-SYS-DATA-012（外部程序打开与通用 IPC 包装契约）（人类全批授权，GOV-RULE-PROPOSAL-03）。 |

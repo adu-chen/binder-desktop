@@ -97,12 +97,17 @@
     "src/components/prv/pptx-parser/theme.ts",
     "src/components/prv/pptx-parser/xml-utils.ts",
     "src/components/prv/pptx-parser/color.ts",
-    "docs/01_modules/PRV/PRV_triage.md"
+    "docs/01_modules/PRV/PRV_triage.md",
+    "src/services/agAssistService.ts",
+    "src/store/agStore.ts",
+    "src/services/agRuntime.test.ts",
+    "src/components/settings/SettingsModal.test.tsx",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "PRV 批次 1 已交付 29 条（placeholder/theme/xml-utils/color 纯解析）。",
-    "剩余：PRV 91、ED 248、AG 98、SYS 92、REF 50、DOC 42、DE 39、WS 25、ENT 12、ACCT 8。"
+    "AG 剩余 0（98→0，含挂起 0）；PRV 剩余 8（vendor 类/测试钩子/外部打开已覆盖）。",
+    "剩余：ED 248、SYS 92、REF 50、DOC 42、DE 39、WS 25、ENT 12、ACCT 8、PRV 8。"
   ]
 }

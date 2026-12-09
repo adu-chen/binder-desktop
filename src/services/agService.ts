@@ -242,6 +242,14 @@ interface DecisionTurnIdentity extends ClarifyingTurnIdentity {
 /** 按 DecisionRequest 保留 AwaitingDecision 的原回合身份；裁决只恢复该回合，不创建替代回合。 */
 const decisionTurns = registerWorkspaceCollection(new Map<string, DecisionTurnIdentity>());
 const savedGroupWaits = registerWorkspaceCollection(new Map<string, { path: string; workspaceId: string; sessionId: string; turnId: string }>());
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-004-API-AG-AG-TURN-014
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-004
+ * boundary: in=ResourceGroupId | out=RefreshedResourceGroup | does_not=own_db_truth | consumer=BR-AG-STATE-004
+ */
 export async function refreshSettledResourceGroup(diffId: string | undefined): Promise<void> {
   const diff = deStore.getSnapshot().diffs.find(diff => diff.diffId === diffId);
   for (const [requestId,wait] of savedGroupWaits) {
@@ -251,6 +259,14 @@ export async function refreshSettledResourceGroup(diffId: string | undefined): P
     }
   }
 }
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-004-API-AG-AG-TURN-015
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-004
+ * boundary: in=NoInput | out=ResumedResourceGroups | does_not=own_db_truth | consumer=BR-AG-STATE-004
+ */
 export async function resumeSavedResourceGroups(path: string | undefined): Promise<void> {
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   for (const [requestId, wait] of savedGroupWaits) {
@@ -261,6 +277,14 @@ export async function resumeSavedResourceGroups(path: string | undefined): Promi
     await resolveDecisionAndContinue(requestId, "confirm");
   }
 }
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-004-API-AG-AG-TURN-016
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-004
+ * boundary: in=ResourceGroupId | out=ContinuedResourceGroup | does_not=own_db_truth | consumer=BR-AG-STATE-004
+ */
 export async function continueSavedResourceGroup(requestId: string): Promise<string> {
   if (!savedGroupWaits.has(requestId) || !decisionTurns.has(requestId)) {
     throw new Error("原等待已结束或未在本进程恢复，不会重放操作；请先核对执行效果。");
@@ -549,6 +573,14 @@ function resolvedDecisionPostProcessingError(cause: unknown, taskRunId: string) 
 
 /** 任务级裁决（TERM-AG-017，三层分离）：confirm/cancel 后仍由原 AgentTurn 重新过 Gate，
  * TaskRun 只投影已发生的裁决与后续活动，不因裁决预先进入执行态。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-004-EFFECT-AG-AG-TURN-126
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-004
+ * boundary: in=DecisionIdAndInput | out=ResolvedDecision | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-004
+ */
 export async function resolveDecision(
   requestId: string,
   outcome: "confirm" | "cancel",
@@ -861,6 +893,14 @@ async function projectCreateDocumentBundle(bundle: CreateDocumentBundleDto, owne
   return projected.diff_id;
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-004-EFFECT-AG-AG-TURN-127
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-004
+ * boundary: in=FailedPreviewCreation | out=CompensatedPreviewState | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-004
+ */
 export async function compensateCreateDocumentPreviewFailure(diffId: string): Promise<boolean> {
   const diff = deStore.getSnapshot().diffs.find((candidate) => candidate.diffId === diffId);
   const session = diff?.relPath ? edStore.getSnapshot().sessions[diff.relPath] : undefined;
@@ -1110,6 +1150,14 @@ function projectDecisionReceipt(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-004-API-AG-AG-TURN-013
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-004
+ * boundary: in=DecisionIdAndInput | out=ContinuedTurn | does_not=own_db_truth | consumer=BR-AG-STATE-004
+ */
 export async function resolveDecisionAndContinue(
   requestId: string,
   outcome: "confirm" | "cancel",

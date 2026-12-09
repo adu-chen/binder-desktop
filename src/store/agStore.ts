@@ -118,6 +118,14 @@ function draftStorageKey(workspaceId: string, sessionId: string): string {
   return `${DRAFT_STORAGE_PREFIX}${encodeURIComponent(workspaceId)}.${encodeURIComponent(sessionId)}`;
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-002-QUERY-AG-AG-TURN-083
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-002
+ * boundary: in=WorkspaceAndSessionId | out=PersistedComposerDraft | does_not=own_db_truth | consumer=BR-AG-PERSIST-002
+ */
 export function loadPersistedComposerDraft(workspaceId: string | undefined, sessionId: string): AgentComposerDraft | null {
   if (!workspaceId || typeof window === "undefined" || !window.localStorage) return null;
   try {
@@ -138,6 +146,14 @@ export function loadPersistedComposerDraft(workspaceId: string | undefined, sess
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-002-EFFECT-AG-AG-TURN-129
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-002
+ * boundary: in=WorkspaceSessionAndDraft | out=ComposerDraftSaved | effect=memory | does_not=own_db_truth | consumer=BR-AG-PERSIST-002
+ */
 export function savePersistedComposerDraft(workspaceId: string | undefined, sessionId: string, draft: AgentComposerDraft): void {
   if (!workspaceId || typeof window === "undefined" || !window.localStorage) return;
   try {
@@ -152,6 +168,14 @@ export function savePersistedComposerDraft(workspaceId: string | undefined, sess
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-002-EFFECT-AG-AG-TURN-130
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-002
+ * boundary: in=WorkspaceAndSessionId | out=ComposerDraftCleared | effect=memory | does_not=own_db_truth | consumer=BR-AG-PERSIST-002
+ */
 export function clearPersistedComposerDraft(workspaceId: string | undefined, sessionId: string): void {
   if (!workspaceId || typeof window === "undefined" || !window.localStorage) return;
   try {
