@@ -126,6 +126,7 @@ A-3 纯文档、A-2 / A-4 为只增不改的工具链补充；
 | 日期 | 提交 | 文件 | 偏差 | 处置 |
 |------|------|------|------|------|
 | 2026-12-08 | `8fcfb232`（feat(acct)） | `src/components/settings/BillingSettingsView.tsx` | 该文件属 ENT-1-2，因按目录 `src/components/settings` 暂存而落入 ACCT-1-1/1-2 提交 | 代码完整无损、历史已合入；不 rewrite，不 fixup，仅此处留痕 |
+| 2026-12-09 | `50916934`（feat(governance) L3 batch 14） | `src/docxEngine/pmToDocxPatch.ts` | 该文件在暂存前已有并发会话未提交的「批注 upsert 先于 delete」口径调整；治理组仅补 1 个 `@GOV` 块，却连同该 hunk 一并提交 | 代码完整、语义未变；不 rewrite，仅此处留痕；后续暂存前须先逐文件核对 `git diff` 是否含他人 hunk |
 
 ## §5 变更记录
 
@@ -137,3 +138,4 @@ A-3 纯文档、A-2 / A-4 为只增不改的工具链补充；
 | 2026-12-08 | v1.3 | 新增 DEBT-GOV-014：并行 Scope 的 forbidden 全局否决导致在飞工作包无法同时登记（提交前治理收口时实证：8 个 Scope 一旦登记即互相锁死，审计全部报 WORKTREE_CHANGE_FORBIDDEN）；本轮改以空闲态 + 合并 Scope 记录完成提交。 |
 | 2026-12-08 | v1.4 | ① DEBT-GOV-014 单开承接单 `GOV-AUDIT-FORBIDDEN-01`（归属优先口径：owned 文件不再被兄弟 Scope 判 forbidden，抽 `scripts/scope_ownership.mjs` 纯函数并补单测；ADP 措辞修正待单独授权）；② 新增 §4 提交留痕，登记 `8fcfb232` 中 BillingSettingsView.tsx 的归属偏差，不 rewrite 历史。 |
 | 2026-12-09 | v1.5 | ① DEBT-GOV-006 结清：人类裁决 A′（新写四段+Scope Lock，历史十一项/英文/TRR 兼容不重写），ADU §6.2 与引擎校验同步；② DEBT-GOV-014 结清：编辑钩子改用共享 `scope_ownership` 归属优先；③ DEBT-GOV-001 数字刷新为 1528（含 45 条声明式豁免）、DEBT-GOV-007 刷新为 820；④ 新增 DEBT-GOV-015：L2 棘轮暂不覆盖 Rust（显式延期）。 |
+| 2026-12-09 | v1.6 | §4 增补一条归因偏差：`50916934` 带入 `pmToDocxPatch.ts` 中并发会话的批注 upsert/delete 顺序调整（治理组只加 1 个 `@GOV` 块）。不改写历史。 |

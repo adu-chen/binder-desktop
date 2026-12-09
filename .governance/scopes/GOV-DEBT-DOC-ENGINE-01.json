@@ -65,6 +65,7 @@
   "stop_conditions": [],
   "unresolved_items": [
     "批次 15 剩余 37 条：v2SessionStore 26、parse-block-passes 6、documentLayout/engine 4、applyTocEntryNumbers 1。",
-    "批次 14（20 文件 33 条）已交付：29 UTIL + 3 EFFECT(dom, BR-ED-DATA-003) + 1 EFFECT(dom, BR-PRV-DATA-002)。"
+    "批次 14（20 文件 33 条）已交付：29 UTIL + 3 EFFECT(dom, BR-ED-DATA-003) + 1 EFFECT(dom, BR-PRV-DATA-002)。",
+    "50916934 带入 pmToDocxPatch.ts 中并发会话的批注 upsert/delete 顺序 hunk；已在债务台账 §4 留痕，不改写历史。"
   ]
 }
