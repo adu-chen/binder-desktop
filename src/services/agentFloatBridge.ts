@@ -150,11 +150,27 @@ function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-QUERY-AG-AG-TURN-078
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=NoInput | out=FloatingWindowBoolean | does_not=own_db_truth | consumer=BR-SYS-DATA-003
+ */
 export function isFloatingAgentWindow(): boolean {
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).get("mode") === "agent-float";
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-QUERY-AG-AG-TURN-079
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=NoInput | out=FloatingSessionId | does_not=own_db_truth | consumer=BR-SYS-DATA-003
+ */
 export function getFloatingSessionId(): string {
   if (typeof window === "undefined") return "";
   return new URLSearchParams(window.location.search).get("sessionId") ?? "";
@@ -163,6 +179,14 @@ export function getFloatingSessionId(): string {
 let floatingWorkspaceId: string | undefined;
 
 /** 悬浮窗内读取主窗口同步下来的当前 workspaceId，用于与主窗一致的草稿持久化键。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-QUERY-AG-AG-TURN-080
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=NoInput | out=FloatingWorkspaceIdOrUndefined | does_not=own_db_truth | consumer=BR-SYS-DATA-003
+ */
 export function getFloatingWorkspaceId(): string | undefined {
   return floatingWorkspaceId;
 }
@@ -277,6 +301,14 @@ function makeRequestId(): string {
 }
 
 /** 悬浮窗内发起代理动作并等待主窗口执行回执。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-API-AG-AG-TURN-012
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=AgentFloatAction | out=FloatingActionResult | does_not=own_db_truth | consumer=BR-SYS-DATA-003
+ */
 export async function dispatchFloatAction<T = unknown>(action: AgentFloatAction): Promise<T> {
   if (!isTauriRuntime()) {
     return (await executeActionInMain(action)) as T;
@@ -499,6 +531,14 @@ export interface AgentFloatHostCallbacks {
  * - 接收悬浮窗代理动作并在主窗口权威上下文执行（保障 100% Diff 联动与编辑器访问）；
  * - 响应吸附回停靠区（redock）、窗口关闭（closed）与顶部标题栏吸附预览（dock-preview）。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-EFFECT-AG-AG-TURN-124
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=HostCallbacks | out=HostDisposer | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-003
+ */
 export function startAgentFloatHost(callbacks: AgentFloatHostCallbacks = {}): () => void {
   if (!isTauriRuntime()) return () => {};
   let disposed = false;
@@ -628,6 +668,14 @@ export function startAgentFloatHost(callbacks: AgentFloatHostCallbacks = {}): ()
  * - 接收动作回执并唤醒 dispatchFloatAction Promise；
  * - 接收侧栏引用转发并注入本窗 Composer；
  * - 向主窗口握手宣告 ready。
+ */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-EFFECT-AG-AG-TURN-125
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=SessionId | out=ClientDisposer | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-003
  */
 export function startAgentFloatClient(sessionId: string): () => void {
   if (!isTauriRuntime()) return () => {};

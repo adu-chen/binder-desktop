@@ -178,3 +178,11 @@ codes: UTIL-AG-AG-TURN-021
 已采取动作: 保留纯工具标注；工具回执语义归 BR-AG-STATE-002 的行为块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-AG-AG-TURN-022
+文件: src/components/ag/AgentSessionContext.tsx
+分类: VALID_EMPTY
+原因: selectBoundSession 为纯选择器（state→session，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；会话绑定语义归 BR-AG-STATE-001 的行为块。
+需要人类介入: 否
+已解决: 否

@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:29:42.761Z -->
+<!-- 最后生成时间：2026-12-09T18:30:54.849Z -->
 
 ### 模块编码表
 
@@ -1035,6 +1035,11 @@
 | --- | --- | --- | --- | --- | --- |
 | UTIL-AG-AG-TURN-001 | UTIL | [] | src/components/ag/AgentPanel.tsx | 70 | - |
 | UTIL-AG-AG-TURN-002 | UTIL | [] | src/components/ag/AgentPanel.tsx | 90 | - |
+| BR-AG-STATE-001-RB-AG-AG-TURN-017 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 17 | - |
+| BR-AG-STATE-001-RB-AG-AG-TURN-018 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 41 | - |
+| BR-AG-STATE-001-RB-AG-AG-TURN-019 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 53 | - |
+| UTIL-AG-AG-TURN-022 | UTIL | [] | src/components/ag/AgentSessionContext.tsx | 66 | - |
+| BR-AG-STATE-001-RB-AG-AG-TURN-020 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 83 | - |
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | BR-AG-UI-001 | src/components/ag/AgentVerificationPanel.tsx | 60 | - |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | BR-SYS-STATE-007, BR-AG-UI-001 term_ref: TERM-AG-017 | src/components/ag/DecisionBar.tsx | 46 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageFlow.tsx | 12 | - |
@@ -1095,6 +1100,12 @@
 | BR-AG-STATE-001-QUERY-AG-AG-TURN-071 | QUERY | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 43 | - |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-113 | EFFECT | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 62 | - |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-114 | EFFECT | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 82 | - |
+| BR-SYS-DATA-003-QUERY-AG-AG-TURN-078 | QUERY | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 154 | - |
+| BR-SYS-DATA-003-QUERY-AG-AG-TURN-079 | QUERY | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 167 | - |
+| BR-SYS-DATA-003-QUERY-AG-AG-TURN-080 | QUERY | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 183 | - |
+| BR-SYS-DATA-003-API-AG-AG-TURN-012 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 305 | - |
+| BR-SYS-DATA-003-EFFECT-AG-AG-TURN-124 | EFFECT | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 535 | - |
+| BR-SYS-DATA-003-EFFECT-AG-AG-TURN-125 | EFFECT | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 673 | - |
 | BR-AG-OBS-002-GUARD-AG-AG-TURN-107 | GUARD | BR-AG-OBS-002 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 75 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-003-EFFECT-AG-AG-TURN-108 | EFFECT | BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 121 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-003-EFFECT-AG-AG-TURN-110 | EFFECT | BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 140 | AG-VISUAL-WORKBENCH |
@@ -1252,7 +1263,8 @@
 | BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | BR-AST-STATE-001, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 54 | - |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-953, BR-AST-DATA-003-API-AST-AST-MEMORY-953 | API | BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AST-003 | src/services/astService.ts | 67 | - |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | BR-AST-STATE-001, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 80 | - |
-| BR-AST-DATA-004-API-AST-AST-MEMORY-956 | API | BR-AST-DATA-004 term_ref: TERM-AST-002 | src/services/astService.ts | 93 | - |
+| BR-AST-STATE-002-API-AST-AST-MEMORY-955 | API | BR-AST-STATE-002 term_ref: TERM-AST-004 | src/services/astService.ts | 105 | - |
+| BR-AST-DATA-004-API-AST-AST-MEMORY-956 | API | BR-AST-DATA-004 term_ref: TERM-AST-002 | src/services/astService.ts | 126 | - |
 | BR-AST-STATE-001-RB-AST-AST-MEMORY-001 | RB | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 63 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-910, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-910 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 98 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-911, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-911 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 280 | - |
@@ -1266,8 +1278,8 @@
 | BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 160 | IPC-CALL |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 197 | IPC-CALL |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | BR-AST-STATE-001, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 234 | IPC-CALL |
-| BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 274 | IPC-CALL |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004 | src-tauri/src/ast/routes.rs | 312 | - |
+| BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 291 | IPC-CALL |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004 | src-tauri/src/ast/routes.rs | 329 | - |
 | BR-AST-DATA-005-QUERY-AST-AST-MEMORY-960 | QUERY | BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 50 | - |
 | BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-961, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-961 | EFFECT | BR-AST-DATA-005, BR-AST-DATA-004 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 86 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-962, BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-962 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 229 | - |
@@ -2491,12 +2503,12 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-007 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 171 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-011 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 187 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-012 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 206 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-013 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 219 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-014 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 232 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-015 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 253 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-007 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 195 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-011 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 211 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-012 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 230 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-013 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 243 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-014 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 256 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-015 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 277 | - |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | BR-SYS-DATA-003 | src/services/binderEvents.ts | 2 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 85 | - |
 | BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | BR-SYS-OBS-002 | src/services/workspaceService.ts | 217 | - |
@@ -3345,6 +3357,10 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-AG-STATE-001-RB-AG-AG-TURN-017 | RB | AG-TURN | src/components/ag/AgentSessionContext.tsx | 17 |
+| BR-AG-STATE-001-RB-AG-AG-TURN-018 | RB | AG-TURN | src/components/ag/AgentSessionContext.tsx | 41 |
+| BR-AG-STATE-001-RB-AG-AG-TURN-019 | RB | AG-TURN | src/components/ag/AgentSessionContext.tsx | 53 |
+| BR-AG-STATE-001-RB-AG-AG-TURN-020 | RB | AG-TURN | src/components/ag/AgentSessionContext.tsx | 83 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-115 | EFFECT | AG-TURN | src/services/agContextCollector.ts | 291 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-122 | EFFECT | AG-TURN | src/services/agService.ts | 1334 |
 | BR-AG-STATE-001-API-AG-AG-TURN-010 | API | AG-TURN | src/services/agService.ts | 1490 |
@@ -3689,7 +3705,7 @@
 | BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-915 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 360 |
 | BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 412 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 160 |
-| BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 274 |
+| BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 291 |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 100 |
 
 #### BR-AST-DATA-004 term_ref: TERM-AST-002
@@ -3698,7 +3714,7 @@
 | --- | --- | --- | --- | --- |
 | BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | AST-MEMORY | src/services/astService.ts | 37 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | AST-MEMORY | src/services/astService.ts | 54 |
-| BR-AST-DATA-004-API-AST-AST-MEMORY-956 | API | AST-MEMORY | src/services/astService.ts | 93 |
+| BR-AST-DATA-004-API-AST-AST-MEMORY-956 | API | AST-MEMORY | src/services/astService.ts | 126 |
 | BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 81 |
 
 #### BR-AST-DATA-004 term_ref: TERM-AST-003
@@ -3758,8 +3774,9 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-AST-STATE-002-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/services/astService.ts | 105 |
 | BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 139 |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | AST-MEMORY | src-tauri/src/ast/routes.rs | 312 |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | AST-MEMORY | src-tauri/src/ast/routes.rs | 329 |
 
 #### BR-CBT-DATA-001
 
@@ -5158,12 +5175,18 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-007 | API | IPC-CALL | src/services/agentFloatBridge.ts | 171 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-011 | API | IPC-CALL | src/services/agentFloatBridge.ts | 187 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-012 | API | IPC-CALL | src/services/agentFloatBridge.ts | 206 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-013 | API | IPC-CALL | src/services/agentFloatBridge.ts | 219 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-014 | API | IPC-CALL | src/services/agentFloatBridge.ts | 232 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-015 | API | IPC-CALL | src/services/agentFloatBridge.ts | 253 |
+| BR-SYS-DATA-003-QUERY-AG-AG-TURN-078 | QUERY | AG-TURN | src/services/agentFloatBridge.ts | 154 |
+| BR-SYS-DATA-003-QUERY-AG-AG-TURN-079 | QUERY | AG-TURN | src/services/agentFloatBridge.ts | 167 |
+| BR-SYS-DATA-003-QUERY-AG-AG-TURN-080 | QUERY | AG-TURN | src/services/agentFloatBridge.ts | 183 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-007 | API | IPC-CALL | src/services/agentFloatBridge.ts | 195 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-011 | API | IPC-CALL | src/services/agentFloatBridge.ts | 211 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-012 | API | IPC-CALL | src/services/agentFloatBridge.ts | 230 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-013 | API | IPC-CALL | src/services/agentFloatBridge.ts | 243 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-014 | API | IPC-CALL | src/services/agentFloatBridge.ts | 256 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-015 | API | IPC-CALL | src/services/agentFloatBridge.ts | 277 |
+| BR-SYS-DATA-003-API-AG-AG-TURN-012 | API | AG-TURN | src/services/agentFloatBridge.ts | 305 |
+| BR-SYS-DATA-003-EFFECT-AG-AG-TURN-124 | EFFECT | AG-TURN | src/services/agentFloatBridge.ts | 535 |
+| BR-SYS-DATA-003-EFFECT-AG-AG-TURN-125 | EFFECT | AG-TURN | src/services/agentFloatBridge.ts | 673 |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | IPC-CALL | src/services/binderEvents.ts | 2 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 85 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | IPC-CALL | src-tauri/src/ipc/agent_float.rs | 644 |
@@ -6333,7 +6356,7 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2341。
+动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2342。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
@@ -6342,12 +6365,12 @@
 | WS | critical | 30 | 545 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
 | ED | critical | 51 | 1144 | component:6, service:10, state:1, unit:34 | 30/30 → 30 |
 | DE | critical | 27 | 620 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1165 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
+| AG | critical | 101 | 1166 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
 | REF | high | 13 | 310 | component:1, service:2, unit:10 | 1/1 → 1 |
-| AST | high | 10 | 57 | component:1, unit:9 | 1/1 → 1 |
+| AST | high | 10 | 58 | component:1, unit:9 | 1/1 → 1 |
 | KB | high | 4 | 23 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
@@ -6430,6 +6453,7 @@
 | UTIL-AG-AG-TURN-019 | src/store/agStore.ts | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-020 | src/store/agStore.ts | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-021 | src/services/agService.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-022 | src/components/ag/AgentSessionContext.tsx | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-001 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-002 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
