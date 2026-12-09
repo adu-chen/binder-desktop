@@ -105,6 +105,7 @@
       "scripts/generate_adus.mjs",
       "scripts/audit_taskflow_governance.mjs",
       "scripts/scope_ownership.mjs",
+      "scripts/governance_warning_policy.mjs",
       "docs/00_core/A-CORE-C-P-01_APC.md"
     ],
     "executable_globs": [

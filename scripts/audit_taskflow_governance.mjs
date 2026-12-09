@@ -7,7 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { auditTestGovernance } from './test_governance.mjs';
+import { auditTestGovernance, inferModulesForPath, loadTestGovernance } from './test_governance.mjs';
 import { auditProductCapabilityRegistry } from './product_capability.mjs';
 import {
   activeRecords,
@@ -18,6 +18,11 @@ import {
 } from './triage_registry.mjs';
 import { loadScopeRegistry, matchesAnyPattern } from './scope_registry.mjs';
 import { computeOwnership } from './scope_ownership.mjs';
+import {
+  compareBlockBaseline,
+  countUnannotatedByModule,
+  shouldEvaluateTermOrphans,
+} from './governance_warning_policy.mjs';
 import {
   activeReferenceMayUseRule,
   activeDocumentMayOwnRule,
@@ -1116,14 +1121,6 @@ for (const block of govBlocks) {
     }
   }
 }
-for (const [termId, info] of termMap) {
-  if (!referencedTermIds.has(termId)) {
-    addTermFinding('TERM_ORPHAN', 'TERM registered but not referenced by any @GOV term_ref (warning)', {
-      term_id: termId, file: info.file,
-    });
-  }
-}
-
 addCheck({
   name: 'TERM integrity (UNREGISTERED / DUPLICATE / ORPHAN)',
   status: term_findings.some(f => ['TERM_UNREGISTERED', 'TERM_DUPLICATE', 'OWNER_MISSING'].includes(f.type)) ? 'failed' : 'passed',
@@ -1257,6 +1254,80 @@ addCheck({
   unannotated: blockUnannotated.length,
   note: blockUnannotated.length > 0 ? '导出的可执行符号缺少 @GOV 标注，复核应补标注或登记精确的标注延期记录' : undefined,
 });
+
+// ── TERM_ORPHAN（ADU §3.2：全量标注完成前不逐条判定）──────────────────────
+const orphanTermIds = [...termMap.keys()].filter((termId) => !referencedTermIds.has(termId));
+if (orphanTermIds.length) {
+  if (!shouldEvaluateTermOrphans(blockUnannotated.length)) {
+    addTermFinding('TERM_ORPHAN_DEFERRED', 'TERM_ORPHAN not evaluated until project-wide @GOV annotation completes (ADU §3.2)', {
+      deferred_terms: orphanTermIds.length,
+      unannotated_blocks: blockUnannotated.length,
+      term_ids: orphanTermIds,
+    });
+  } else {
+    for (const termId of orphanTermIds) {
+      addTermFinding('TERM_ORPHAN', 'TERM registered but not referenced by any @GOV term_ref (warning)', {
+        term_id: termId, file: termMap.get(termId).file,
+      });
+    }
+  }
+}
+
+// ── L2：BLOCK_UNANNOTATED 基线棘轮（只降不升）─────────────────────────────
+const BLOCK_BASELINE_REL = '.governance/block-unannotated-baseline.json';
+let blockBaselineDoc = null;
+if (fileExists(BLOCK_BASELINE_REL)) {
+  try { blockBaselineDoc = JSON.parse(readText(BLOCK_BASELINE_REL)); } catch { blockBaselineDoc = null; }
+}
+let blockCurrentByModule = {};
+try {
+  const { registry: blockRegistry } = loadTestGovernance(ROOT);
+  blockCurrentByModule = countUnannotatedByModule(blockUnannotated, (file) => {
+    try {
+      const modules = inferModulesForPath(ROOT, blockRegistry, file, 'source');
+      return Array.isArray(modules) && modules.length ? modules[0] : 'UNMAPPED';
+    } catch { return 'UNMAPPED'; }
+  }).byModule;
+} catch {
+  blockCurrentByModule = { UNMAPPED: blockUnannotated.length };
+}
+const blockBaseline = compareBlockBaseline(blockCurrentByModule, blockBaselineDoc);
+if (!blockBaseline.initialized) {
+  addCheck({
+    name: 'BLOCK_UNANNOTATED baseline ratchet',
+    status: 'passed',
+    note: 'baseline not initialized; run the baseline snapshot once and commit the file',
+    total: blockBaseline.total,
+    current_by_module: blockCurrentByModule,
+  });
+} else {
+  if (blockBaseline.regressions.length) {
+    addFinding('BLOCK_UNANNOTATED_REGRESSION', 'module exceeds its BLOCK_UNANNOTATED baseline', {
+      regressions: blockBaseline.regressions,
+    });
+  }
+  if (blockBaseline.new_modules.length) {
+    addFinding('BLOCK_UNANNOTATED_NEW_MODULE', 'module with unannotated blocks is absent from the baseline', {
+      new_modules: blockBaseline.new_modules,
+    });
+  }
+  if (blockBaseline.total_regression) {
+    addFinding('BLOCK_UNANNOTATED_TOTAL_REGRESSION', 'total unannotated blocks exceed the baseline', {
+      total: blockBaseline.total,
+      baseline_total: blockBaselineDoc && blockBaselineDoc.total,
+      delta: blockBaseline.total_delta,
+    });
+  }
+  addCheck({
+    name: 'BLOCK_UNANNOTATED baseline ratchet',
+    status: blockBaseline.regressions.length || blockBaseline.new_modules.length || blockBaseline.total_regression ? 'failed' : 'passed',
+    total: blockBaseline.total,
+    total_delta: blockBaseline.total_delta,
+    regressions: blockBaseline.regressions,
+    new_modules: blockBaseline.new_modules,
+    current_by_module: blockCurrentByModule,
+  });
+}
 
 // ── AI 语义审计候选列表 ────────────────────────────────────────────────────
 const semanticReviewCandidates = govBlocks

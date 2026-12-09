@@ -35,6 +35,11 @@ import {
   ruleSourceStatus,
 } from './rule_lifecycle.mjs';
 import { computeOwnership } from './scope_ownership.mjs';
+import {
+  compareBlockBaseline,
+  countUnannotatedByModule,
+  shouldEvaluateTermOrphans,
+} from './governance_warning_policy.mjs';
 
 describe('Test Governance', () => {
   const { registry } = loadTestGovernance(DEFAULT_ROOT);
@@ -695,5 +700,43 @@ describe('Scope Ownership（GOV-AUDIT-FORBIDDEN-01）', () => {
     expect(r.owned).toEqual([]);
     expect(r.unowned).toEqual(['src/x.ts']);
     expect(r.forbidden).toEqual([]);
+  });
+});
+
+describe('Governance Warning Policy（L0/L2）', () => {
+  it('TERM_ORPHAN 仅在项目全量标注完成后判定', () => {
+    expect(shouldEvaluateTermOrphans(0)).toBe(true);
+    expect(shouldEvaluateTermOrphans(1)).toBe(false);
+    expect(shouldEvaluateTermOrphans(1573)).toBe(false);
+  });
+
+  it('按模块统计未标注符号，无法解析归 UNMAPPED', () => {
+    const blocks = [{ file: 'src/a.ts' }, { file: 'src/a.ts' }, { file: 'src-b.ts' }, { file: 'x' }];
+    const r = countUnannotatedByModule(blocks, (f) => (f.startsWith('src/') ? 'ED' : f === 'src-b.ts' ? 'AG' : ''));
+    expect(r.byModule).toEqual({ ED: 2, AG: 1, UNMAPPED: 1 });
+    expect(r.total).toBe(4);
+  });
+
+  it('基线回归：模块超基线 / 新模块 / 总量超基线', () => {
+    const base = { total: 10, by_module: { ED: 6, AG: 4 } };
+    expect(compareBlockBaseline({ ED: 6, AG: 4 }, base).regressions).toEqual([]);
+
+    const modReg = compareBlockBaseline({ ED: 7, AG: 4 }, base);
+    expect(modReg.regressions).toEqual([{ module: 'ED', baseline: 6, current: 7, delta: 1 }]);
+
+    const newMod = compareBlockBaseline({ ED: 6, AG: 4, DOC: 2 }, base);
+    expect(newMod.new_modules).toEqual([{ module: 'DOC', current: 2 }]);
+
+    const totalReg = compareBlockBaseline({ ED: 6, AG: 5 }, base);
+    expect(totalReg.total_regression).toBe(true);
+  });
+
+  it('基线缺失时首次初始化不判红，下降记录负 delta', () => {
+    expect(compareBlockBaseline({ ED: 3 }, null).initialized).toBe(false);
+
+    const down = compareBlockBaseline({ ED: 4 }, { total: 10, by_module: { ED: 6, AG: 4 } });
+    expect(down.regressions).toEqual([]);
+    expect(down.total_delta).toBe(-6);
+    expect(down.total_regression).toBe(false);
   });
 });
