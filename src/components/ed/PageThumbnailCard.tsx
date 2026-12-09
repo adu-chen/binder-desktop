@@ -15,6 +15,14 @@ const STRIP_SELECTORS = [
 ].join(",");
 
 /** 清理克隆节点中的交互手柄、重复 ID 与编辑态属性，防止污染主文档。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-376
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClonedThumbnailNode | out=SanitizedThumbnailClone | does_not=own_decision
+ */
 export function sanitizeThumbnailClone(el: HTMLElement): HTMLElement {
   el.removeAttribute("id");
   el.removeAttribute("contenteditable");
@@ -67,6 +75,14 @@ function copyPaginationCssVars(source: HTMLElement, target: HTMLElement): void {
 /**
  * 从活动编辑器的真实 .ProseMirror DOM 中，按该页坐标区间抓取本页可见块、页眉、页脚与水印，
  * 构建高保真静态缩略图镜像节点（仅克隆本页范围内节点，不克隆整篇文档）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-377
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorPageState | out=PageThumbnailMirror | does_not=own_decision
  */
 export function buildPageThumbnailMirror(
   root: HTMLElement,
@@ -169,6 +185,14 @@ export interface PageThumbnailCardProps {
  * 真实页面缩略图卡片：
  * - 通过 IntersectionObserver 仅对可视区（含上下 240px 缓冲）按需克隆本页 DOM 快照；
  * - 复用 .editor-paper > .ProseMirror CSS 作用域 + transform: scale()，100% 还原真实排版样式。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-379
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PageThumbnailCardProps | out=PageThumbnailCardSurface | does_not=own_db_truth
  */
 export function PageThumbnailCard({
   page,

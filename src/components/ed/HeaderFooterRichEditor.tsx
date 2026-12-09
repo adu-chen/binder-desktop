@@ -141,6 +141,14 @@ function marksFromRun(run: PageObjectRun, fallback?: { bold?: boolean; italic?: 
 }
 
 /** 将 HeaderFooterContent 转为 TipTap 子编辑器文档（无损保留多段落、逐 Run 样式、域节点与 Tab 分栏）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-374
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HeaderFooterPart | out=TipTapDocument | does_not=own_decision
+ */
 export function headerFooterPartToTipTapDoc(part: HeaderFooterContent | null): JSONContent {
   if (!part) {
     return { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "left" } }] };
@@ -284,6 +292,14 @@ function runStyleFromMarks(marks?: JSONContent["marks"]): Pick<PageObjectRun, "b
 }
 
 /** 将 TipTap 子编辑器文档序列化为 PageObjectParagraph[]、派生纯文本与页码标记。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-375
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TipTapDocument | out=HeaderFooterResult | does_not=own_decision
+ */
 export function tipTapDocToHeaderFooterResult(doc: JSONContent): {
   paragraphs: PageObjectParagraph[];
   plainText: string;
@@ -352,6 +368,14 @@ export interface HeaderFooterRichEditorProps {
 }
 
 /** 页眉/页脚独立富文本子编辑器：原位极简编辑框，所有格式命令统一收口至顶部「页眉页脚」动态工具栏。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-RB-ED-ED-EDIT-378
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=HeaderFooterRichEditorProps | out=HeaderFooterRichEditorSurface | does_not=own_db_truth
+ */
 export function HeaderFooterRichEditor({
   kind,
   pageLabel,

@@ -22,6 +22,14 @@ export interface GreenReviewEntry {
 export type GreenReviewValue = GreenReviewState | GreenReviewEntry;
 
 /** 由外部（Editor 从 deStore）推送 blockId→GreenReview 映射，触发装饰重算。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-002-EFFECT-ED-ED-DECOR-520
+ * type:     EFFECT
+ * chain:    ED-DECOR
+ * rules:    BR-ED-STATE-002
+ * boundary: in=EditorAndGreenReviewState | out=GreenReviewApplied | effect=memory | does_not=own_db_truth
+ */
 export function applyGreenReview(view: EditorView, map: Map<string, GreenReviewValue>) {
   view.dispatch(view.state.tr.setMeta(greenReviewKey, map));
 }
@@ -72,6 +80,14 @@ function previewText(text: string): string {
  * 仅对 blockId 命中映射的块产出装饰（class `green-review green-review-{态}`）；无 blockId 或未命中
  * （含 accepted/rejected/expired/error 不入映射）→ 无装饰（复位）；空映射 → 空集。不替换 DOM、不阻挡编辑（X-FORBID-005）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-002-QUERY-ED-ED-DECOR-460
+ * type:     QUERY
+ * chain:    ED-DECOR
+ * rules:    BR-ED-STATE-002
+ * boundary: in=EditorDecorState | out=DecorationList | does_not=own_db_truth
+ */
 export function selectDecorations(
   blocks: BlockRef[],
   map: Map<string, GreenReviewValue>,
@@ -88,6 +104,14 @@ export function selectDecorations(
 }
 
 /** before/after 预览 widget 选择纯逻辑：只读附着在目标 Block 之后；终态不进入映射，故无 widget。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-002-QUERY-ED-ED-DECOR-461
+ * type:     QUERY
+ * chain:    ED-DECOR
+ * rules:    BR-ED-STATE-002
+ * boundary: in=EditorDecorState | out=PreviewWidgetList | does_not=own_db_truth
+ */
 export function selectPreviewWidgets(
   blocks: BlockRef[],
   map: Map<string, GreenReviewValue>,

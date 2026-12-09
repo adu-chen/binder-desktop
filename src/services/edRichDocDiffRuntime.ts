@@ -48,6 +48,14 @@ function resolveBasePmDoc(relPath: string, sessionContent: string): JSONContent 
  * 统一承载 ude_batch / block_ops / replace_block / replace_document 四种富文本载荷，
  * 使 deService.ts 不直接依赖 ProseMirror Schema、edHeadlessPm 与 UDE 事务细节。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-001-EFFECT-ED-ED-EDIT-516
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-001
+ * boundary: in=RichDocSessionAndDiff | out=PreviewedSessionDiff | effect=memory | does_not=own_db_truth
+ */
 export async function previewRichDocOpenSessionDiff(
   diff: DiffView,
   relPath: string,
@@ -156,6 +164,14 @@ export async function previewRichDocOpenSessionDiff(
 }
 
 /** 提交非激活/无头 DOCX 预览到 v2SessionStore 与非内容域。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-001-EFFECT-ED-ED-EDIT-517
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-001
+ * boundary: in=RichDocSessionAndPreview | out=CommittedSessionPreview | effect=memory | does_not=own_db_truth
+ */
 export function commitRichDocOpenSessionPreview(
   relPath: string,
   result: Extract<RichDocOpenSessionPreviewResult, { ok: true }>,
@@ -168,6 +184,14 @@ export function commitRichDocOpenSessionPreview(
 }
 
 /** 逆向回滚非激活/无头 DOCX 的块级修改（block_ops / replace_block）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-001-EFFECT-ED-ED-EDIT-518
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-001
+ * boundary: in=RichDocSessionAndBlockDiff | out=ReversedBlockDiff | effect=memory | does_not=own_db_truth
+ */
 export function reverseRichDocInactiveBlockDiff(
   diff: DiffView,
   relPath: string,
@@ -195,6 +219,14 @@ export function reverseRichDocInactiveBlockDiff(
 }
 
 /** 回滚非激活/无头 ude_batch 的 v2SessionStore 非内容域并返回基线 PM 文档。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-001-EFFECT-ED-ED-EDIT-519
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-001
+ * boundary: in=RichDocSessionAndSideDomains | out=RestoredSideDomains | effect=memory | does_not=own_db_truth
+ */
 export function restoreRichDocUdeSideDomains(
   diff: DiffView,
   relPath: string,

@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:18:03.207Z -->
+<!-- 最后生成时间：2026-12-09T19:19:01.960Z -->
 
 ### 模块编码表
 
@@ -1902,7 +1902,13 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-ED-DATA-003-RB-ED-ED-DECOR-093 | RB | BR-ED-DATA-003 term_ref: TERM-ED-002 | src/components/ed/extensions/AiQueueAnchorsExtension.ts | 27 | - |
-| BR-ED-STATE-002-RB-ED-ED-DECOR-001 | RB | BR-ED-STATE-002 term_ref: TERM-ED-002, TERM-ED-003 | src/components/ed/extensions/DiffDecorationExtension.ts | 155 | - |
+| BR-ED-STATE-002-EFFECT-ED-ED-DECOR-520 | EFFECT | BR-ED-STATE-002 | src/components/ed/extensions/DiffDecorationExtension.ts | 26 | - |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-460 | QUERY | BR-ED-STATE-002 | src/components/ed/extensions/DiffDecorationExtension.ts | 84 | - |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-461 | QUERY | BR-ED-STATE-002 | src/components/ed/extensions/DiffDecorationExtension.ts | 108 | - |
+| BR-ED-STATE-002-RB-ED-ED-DECOR-001 | RB | BR-ED-STATE-002 term_ref: TERM-ED-002, TERM-ED-003 | src/components/ed/extensions/DiffDecorationExtension.ts | 179 | - |
+| BR-ED-STATE-002-EFFECT-ED-ED-DECOR-521 | EFFECT | BR-ED-STATE-002 | src/components/ed/extensions/UnsavedChangesDecorationExtension.ts | 37 | - |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-462 | QUERY | BR-ED-STATE-002 | src/components/ed/extensions/UnsavedChangesDecorationExtension.ts | 56 | - |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-463 | QUERY | BR-ED-STATE-002 | src/components/ed/extensions/UnsavedChangesDecorationExtension.ts | 113 | - |
 
 #### ED-EDIT
 
@@ -1941,6 +1947,9 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-364 | RB | BR-ED-DATA-003 | src/components/ed/FunctionPlotDialog.tsx | 149 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100 | EFFECT | BR-ED-DATA-003 | src/components/ed/HeaderFooterInlineBar.tsx | 36 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | BR-ED-DATA-003, BR-DOC-DATA-002 | src/components/ed/HeaderFooterRichEditor.tsx | 13 | - |
+| UTIL-ED-ED-EDIT-374 | UTIL | [] | src/components/ed/HeaderFooterRichEditor.tsx | 145 | - |
+| UTIL-ED-ED-EDIT-375 | UTIL | [] | src/components/ed/HeaderFooterRichEditor.tsx | 296 | - |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-378 | RB | BR-ED-DATA-001 | src/components/ed/HeaderFooterRichEditor.tsx | 372 | - |
 | UTIL-ED-ED-EDIT-255 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 82 | - |
 | UTIL-ED-ED-EDIT-256 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 96 | - |
 | UTIL-ED-ED-EDIT-257 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 110 | - |
@@ -1964,6 +1973,9 @@
 | UTIL-ED-ED-EDIT-268 | UTIL | [] | src/components/ed/OutlinePanel.tsx | 218 | - |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-426 | QUERY | BR-ED-DATA-004 | src/components/ed/OutlinePanel.tsx | 240 | - |
 | BR-ED-DATA-004-RB-ED-ED-EDIT-358 | RB | BR-ED-DATA-004 | src/components/ed/OutlinePanel.tsx | 282 | - |
+| UTIL-ED-ED-EDIT-376 | UTIL | [] | src/components/ed/PageThumbnailCard.tsx | 19 | - |
+| UTIL-ED-ED-EDIT-377 | UTIL | [] | src/components/ed/PageThumbnailCard.tsx | 80 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-379 | RB | BR-ED-DATA-003 | src/components/ed/PageThumbnailCard.tsx | 190 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | BR-ED-DATA-003 | src/components/ed/PasteOptionsChip.tsx | 39 | - |
 | BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 41 | - |
 | UTIL-ED-ED-EDIT-078 | UTIL | [] | src/components/ed/PlainTextEditor.tsx | 58 | - |
@@ -2053,7 +2065,10 @@
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-460 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 99 | - |
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-461 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 113 | - |
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-462 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 134 | - |
-| BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
+| UTIL-ED-ED-EDIT-378 | UTIL | [] | src/components/ed/extensions/TableCellShading.ts | 8 | - |
+| UTIL-ED-ED-EDIT-379 | UTIL | [] | src/components/ed/extensions/TableCellShading.ts | 29 | - |
+| UTIL-ED-ED-EDIT-380 | UTIL | [] | src/components/ed/extensions/TableCellShading.ts | 43 | - |
+| BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 61 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007 | src/components/ed/extensions/TableIdExtension.ts | 18 | - |
 | UTIL-ED-ED-EDIT-331 | UTIL | [] | src/components/ed/extensions/TocBlock.ts | 41 | - |
 | UTIL-ED-ED-EDIT-332 | UTIL | [] | src/components/ed/extensions/TocBlock.ts | 55 | - |
@@ -2527,6 +2542,10 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-468 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 121 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-469 | EFFECT | BR-ED-DATA-003 | src/services/edObjectCommands.ts | 172 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-180, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-180 | EFFECT | BR-CORE-STATE-001, BR-DE-DATA-001 term_ref: TERM-DE-001, TERM-ED-001 | src/services/edRichDocDiffRuntime.ts | 9 | DE-DIFF |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-516 | EFFECT | BR-ED-STATE-001 | src/services/edRichDocDiffRuntime.ts | 52 | - |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-517 | EFFECT | BR-ED-STATE-001 | src/services/edRichDocDiffRuntime.ts | 168 | - |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-518 | EFFECT | BR-ED-STATE-001 | src/services/edRichDocDiffRuntime.ts | 188 | - |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-519 | EFFECT | BR-ED-STATE-001 | src/services/edRichDocDiffRuntime.ts | 223 | - |
 | UTIL-ED-ED-EDIT-179 | UTIL | [] | src/services/edService.ts | 259 | - |
 | UTIL-ED-ED-EDIT-180 | UTIL | [] | src/services/edService.ts | 272 | - |
 | BR-ED-DATA-011-API-ED-ED-EDIT-347 | API | BR-ED-DATA-011 | src/services/edService.ts | 284 | - |
@@ -4747,6 +4766,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-378 | RB | ED-EDIT | src/components/ed/HeaderFooterRichEditor.tsx | 372 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | ED-EDIT | src/components/ed/ImageMoveControls.tsx | 47 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-509 | EFFECT | ED-EDIT | src/components/ed/extensions/BlockIdExtension.ts | 114 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-154, BR-DOC-DATA-002-DATA-ED-ED-EDIT-154 | DATA | ED-EDIT | src/components/ed/extensions/CoverPage.ts | 6 |
@@ -4819,6 +4839,7 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | ED-EDIT | src/components/ed/MultiPageSpreadView.tsx | 18 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | ED-EDIT | src/components/ed/NotesEditorPanel.tsx | 43 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-425 | QUERY | ED-EDIT | src/components/ed/OutlinePanel.tsx | 106 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-379 | RB | ED-EDIT | src/components/ed/PageThumbnailCard.tsx | 190 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | ED-EDIT | src/components/ed/PasteOptionsChip.tsx | 39 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-313, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-313 | EFFECT | ED-EDIT, DE-DIFF | src/components/ed/ReviewDocks.tsx | 11 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
@@ -5115,7 +5136,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-019 | RB | ED-EDIT | src/components/ed/TableMoveControls.tsx | 78 |
-| BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | ED-EDIT | src/components/ed/extensions/TableCellShading.ts | 37 |
+| BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | ED-EDIT | src/components/ed/extensions/TableCellShading.ts | 61 |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 457 |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 505 |
 | BR-ED-DATA-007-GUARD-AG-AG-TOOL-018 | GUARD | AG-TOOL, DE-DIFF, ED-EDIT | src-tauri/src/ag/edit_table_runtime.rs | 8 |
@@ -5398,6 +5419,10 @@
 | BR-SYS-DATA-012-GUARD-ED-ED-EDIT-347, BR-ED-STATE-001-GUARD-ED-ED-EDIT-347 | GUARD | ED-EDIT | src/components/ed/editorHostRegistry.ts | 83 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 653 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 694 |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-516 | EFFECT | ED-EDIT | src/services/edRichDocDiffRuntime.ts | 52 |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-517 | EFFECT | ED-EDIT | src/services/edRichDocDiffRuntime.ts | 168 |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-518 | EFFECT | ED-EDIT | src/services/edRichDocDiffRuntime.ts | 188 |
+| BR-ED-STATE-001-EFFECT-ED-ED-EDIT-519 | EFFECT | ED-EDIT | src/services/edRichDocDiffRuntime.ts | 223 |
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | ED-EDIT | src/store/edStore.ts | 328 |
 
 #### BR-ED-STATE-001 term_ref: TERM-ED-001
@@ -5414,11 +5439,22 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 289 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 785 |
 
+#### BR-ED-STATE-002
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-ED-STATE-002-EFFECT-ED-ED-DECOR-520 | EFFECT | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 26 |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-460 | QUERY | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 84 |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-461 | QUERY | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 108 |
+| BR-ED-STATE-002-EFFECT-ED-ED-DECOR-521 | EFFECT | ED-DECOR | src/components/ed/extensions/UnsavedChangesDecorationExtension.ts | 37 |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-462 | QUERY | ED-DECOR | src/components/ed/extensions/UnsavedChangesDecorationExtension.ts | 56 |
+| BR-ED-STATE-002-QUERY-ED-ED-DECOR-463 | QUERY | ED-DECOR | src/components/ed/extensions/UnsavedChangesDecorationExtension.ts | 113 |
+
 #### BR-ED-STATE-002 term_ref: TERM-ED-002
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-STATE-002-RB-ED-ED-DECOR-001 | RB | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 155 |
+| BR-ED-STATE-002-RB-ED-ED-DECOR-001 | RB | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 179 |
 
 #### BR-ED-STATE-003
 
@@ -6882,7 +6918,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | ED-EDIT | src/components/ed/extensions/TableCellShading.ts | 37 |
+| BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | ED-EDIT | src/components/ed/extensions/TableCellShading.ts | 61 |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 457 |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts | 505 |
 
@@ -6909,7 +6945,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-STATE-002-RB-ED-ED-DECOR-001 | RB | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 155 |
+| BR-ED-STATE-002-RB-ED-ED-DECOR-001 | RB | ED-DECOR | src/components/ed/extensions/DiffDecorationExtension.ts | 179 |
 
 #### TERM-ED-004
 
@@ -7766,6 +7802,13 @@
 | UTIL-ED-ED-EDIT-371 | src/store/edStore.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-372 | src/store/edStore.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-373 | src/store/edStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-374 | src/components/ed/HeaderFooterRichEditor.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-375 | src/components/ed/HeaderFooterRichEditor.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-376 | src/components/ed/PageThumbnailCard.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-377 | src/components/ed/PageThumbnailCard.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-378 | src/components/ed/extensions/TableCellShading.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-379 | src/components/ed/extensions/TableCellShading.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-380 | src/components/ed/extensions/TableCellShading.ts | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-001 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-002 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-003 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |

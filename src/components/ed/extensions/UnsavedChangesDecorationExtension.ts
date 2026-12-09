@@ -33,6 +33,14 @@ export interface DocUnsavedChangeEntry {
   inlineRanges: Array<{ from: number; to: number }>;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-002-EFFECT-ED-ED-DECOR-521
+ * type:     EFFECT
+ * chain:    ED-DECOR
+ * rules:    BR-ED-STATE-002
+ * boundary: in=EditorAndUnsavedState | out=UnsavedHighlightsApplied | effect=memory | does_not=own_db_truth
+ */
 export function applyUnsavedHighlights(view: EditorView, payload: UnsavedHighlightMeta): void {
   if (view.isDestroyed) return;
   view.dispatch(view.state.tr.setMeta(unsavedChangesKey, payload));
@@ -44,6 +52,14 @@ function blockKeyForNode(node: PMNode, ordinal: number): string {
 }
 
 /** 采集已保存文档的块级基线快照（blockKey → 纯文本内容）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-002-QUERY-ED-ED-DECOR-462
+ * type:     QUERY
+ * chain:    ED-DECOR
+ * rules:    BR-ED-STATE-002
+ * boundary: in=EditorDoc | out=SavedBlockBaseline | does_not=own_db_truth
+ */
 export function collectSavedBlockBaseline(doc: PMNode): Map<string, string> {
   const map = new Map<string, string>();
   let ord = 0;
@@ -93,6 +109,14 @@ function mapTextRangeToDocRanges(
 }
 
 /** 比对当前编辑器文档与已保存基线，生成逐处未保存改动条目与精确行内绿增区间。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-002-QUERY-ED-ED-DECOR-463
+ * type:     QUERY
+ * chain:    ED-DECOR
+ * rules:    BR-ED-STATE-002
+ * boundary: in=EditorDocAndBaseline | out=DocUnsavedChanges | does_not=own_db_truth
+ */
 export function computeDocUnsavedChanges(
   doc: PMNode,
   baseline: Map<string, string>,
