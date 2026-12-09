@@ -186,3 +186,11 @@ codes: UTIL-SYS-SYS-UI-BRIDGE-022
 已采取动作: 保留纯工具标注；UI 桥语义归调用方与 BR-SYS-DATA-009。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-SYS-SYS-ACTION-BUS-023
+文件: src/store/themeStore.ts
+分类: VALID_EMPTY
+原因: resolveTheme 为纯主题解析（偏好+系统模式→主题，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；主题偏好语义归调用方。
+需要人类介入: 否
+已解决: 否

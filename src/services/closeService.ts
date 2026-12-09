@@ -77,6 +77,14 @@ function mergeExternalDirtyDocuments(
   return merged;
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013
+ * type:     QUERY
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-004
+ * boundary: in=NoInput | out=UnsavedWorkBoolean | does_not=own_db_truth
+ */
 export function hasUnsavedOrPendingWork(): boolean {
   const pending = deStore.getSnapshot().diffs.some((d) => d.state === "pending");
   const dirty = Object.values(edStore.getSnapshot().sessions).some((s) => isDirtyTabState(s.tabState));
@@ -152,6 +160,14 @@ async function actuallyCloseWindow(): Promise<void> {
  * 屏障已由 agService.startTurn / deService.generateSampleDiff 在 closeStore.phase !== "idle" 时
  * 自行拒绝新回合/新 diff（检查该 phase 即生效，本函数不需要另行广播屏障事件）。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-004-API-SYS-APP-CLOSE-016
+ * type:     API
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-004
+ * boundary: in=NoInput | out=CloseRequestOutcome | does_not=own_db_truth
+ */
 export async function requestClose(): Promise<void> {
   if (closeStore.getSnapshot().phase !== "idle") return; // 已在处理中，不重复发起
   closeStore.setChecking();
@@ -184,6 +200,14 @@ export async function requestClose(): Promise<void> {
 }
 
 /** 用户取消关闭：撤销屏障、恢复正常可用（不实际退出）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026
+ * type:     EFFECT
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-004
+ * boundary: in=NoInput | out=CloseCancelled | effect=memory | does_not=own_db_truth
+ */
 export function cancelClose(): void {
   closeStore.reset();
 }
@@ -191,6 +215,14 @@ export function cancelClose(): void {
 /**
  * 用户在决策入口提交选择（BR-SYS-STATE-004）：批量裁决 + （保存|放弃）未保存内容，随后复核真值——
  * 未清零则回决策入口展示失败原因，不静默放行；清零才真正关闭窗口。
+ */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-006-API-SYS-APP-CLOSE-017
+ * type:     API
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-006
+ * boundary: in=CloseDecision | out=CloseDecisionSubmitted | does_not=own_db_truth
  */
 export async function submitDecision(decision: CloseDecision): Promise<void> {
   const snap = closeStore.getSnapshot();

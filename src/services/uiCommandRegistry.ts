@@ -213,6 +213,14 @@ export interface UiActionAvailabilityPayload {
 }
 
 /** 采集当前前端已挂载的 UI 动作集合与 DOM `data-ui-target` 锚点集合。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-014
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-VERIFY-003
+ * boundary: in=UiActionRegistryState | out=UiActionAvailabilityList | does_not=own_db_truth | consumer=BR-SYS-VERIFY-003
+ */
 export function collectUiActionAvailability(): UiActionAvailabilityPayload {
   const mounted = new Set<string>(BUILTIN_STORE_BACKED_COMMANDS);
   mounted.add("ui.guide.spotlight");

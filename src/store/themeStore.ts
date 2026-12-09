@@ -48,6 +48,14 @@ function systemTheme(): ResolvedTheme {
   return darkQuery()?.matches ? "dark" : "light";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-023
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=ThemePreferenceAndSystemMode | out=ResolvedTheme | does_not=own_decision
+ */
 export function resolveTheme(pref: ThemePreference): ResolvedTheme {
   return pref === "system" ? systemTheme() : pref;
 }

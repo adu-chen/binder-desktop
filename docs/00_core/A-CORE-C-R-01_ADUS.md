@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:35:55.618Z -->
+<!-- 最后生成时间：2026-12-09T18:37:30.476Z -->
 
 ### 模块编码表
 
@@ -1285,7 +1285,11 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 277 | - |
+| BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013 | QUERY | BR-SYS-STATE-004 | src/services/closeService.ts | 81 | - |
+| BR-SYS-STATE-004-API-SYS-APP-CLOSE-016 | API | BR-SYS-STATE-004 | src/services/closeService.ts | 164 | - |
+| BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | BR-SYS-STATE-004 | src/services/closeService.ts | 204 | - |
+| BR-SYS-STATE-006-API-SYS-APP-CLOSE-017 | API | BR-SYS-STATE-006 | src/services/closeService.ts | 220 | - |
+| BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 309 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 80 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 1051 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
@@ -2791,9 +2795,10 @@
 | UTIL-SYS-SYS-ACTION-BUS-016 | UTIL | [] | src/services/surfaces/flowSliceSurface.ts | 33 | - |
 | UTIL-SYS-SYS-ACTION-BUS-017 | UTIL | [] | src/services/surfaces/htmlCanvasSurface.ts | 27 | - |
 | UTIL-SYS-SYS-ACTION-BUS-018 | UTIL | [] | src/services/surfaces/xlsxSheetSurface.ts | 27 | - |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-004, TERM-SYS-006 | src/services/uiCommandRegistry.ts | 239 | - |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-004, TERM-SYS-006 | src/services/uiCommandRegistry.ts | 247 | - |
 | UTIL-SYS-SYS-ACTION-BUS-009 | UTIL | [] | src/store/layoutStore.ts | 30 | - |
 | UTIL-SYS-SYS-ACTION-BUS-010 | UTIL | [] | src/store/layoutStore.ts | 54 | - |
+| UTIL-SYS-SYS-ACTION-BUS-023 | UTIL | [] | src/store/themeStore.ts | 52 | - |
 | BR-SYS-VERIFY-003-GUARD-SYS-SYS-ACTION-BUS-003 | GUARD | BR-SYS-VERIFY-003 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/handles.rs | 284 | - |
 | BR-SYS-DATA-010-QUERY-SYS-SYS-ACTION-BUS-004 | QUERY | BR-SYS-DATA-010 term_ref: TERM-SYS-006 | src-tauri/src/action_engine/registry.rs | 163 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-ACTION-BUS-005 | EFFECT | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/action_engine/registry.rs | 298 | - |
@@ -2825,10 +2830,11 @@
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-021 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridgeUde.ts | 26 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-020 | UTIL | [] | src/services/uiAgentBridgeUde.ts | 556 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-021 | UTIL | [] | src/services/uiAgentBridgeUde.ts | 618 | - |
-| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 260 | - |
-| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 278 | - |
-| BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-010 | QUERY | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 298 | - |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010 | API | BR-SYS-VERIFY-002 term_ref: TERM-SYS-004 | src/services/uiCommandRegistry.ts | 322 | - |
+| BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-014 | QUERY | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 217 | - |
+| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 268 | - |
+| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 286 | - |
+| BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-010 | QUERY | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 306 | - |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010 | API | BR-SYS-VERIFY-002 term_ref: TERM-SYS-004 | src/services/uiCommandRegistry.ts | 330 | - |
 | BR-SYS-VERIFY-002-GUARD-SYS-SYS-UI-BRIDGE-009 | GUARD | BR-SYS-VERIFY-002 term_ref: TERM-SYS-003 | src/services/uiInteractionLock.ts | 159 | - |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-023 | EFFECT | BR-SYS-DATA-009 | src/services/uiSnapshot.ts | 156 | - |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-024 | EFFECT | BR-SYS-DATA-009 | src/services/uiSnapshot.ts | 171 | - |
@@ -5526,6 +5532,9 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013 | QUERY | APP-CLOSE | src/services/closeService.ts | 81 |
+| BR-SYS-STATE-004-API-SYS-APP-CLOSE-016 | API | APP-CLOSE | src/services/closeService.ts | 164 |
+| BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | APP-CLOSE | src/services/closeService.ts | 204 |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 80 |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 1051 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
@@ -5542,7 +5551,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | APP-CLOSE | src/services/closeService.ts | 277 |
+| BR-SYS-STATE-006-API-SYS-APP-CLOSE-017 | API | APP-CLOSE | src/services/closeService.ts | 220 |
+| BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | APP-CLOSE | src/services/closeService.ts | 309 |
 
 #### BR-SYS-STATE-007
 
@@ -5704,15 +5714,16 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010 | API | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 322 |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010 | API | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 330 |
 
 #### BR-SYS-VERIFY-003
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 260 |
-| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015 | EFFECT | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 278 |
-| BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-010 | QUERY | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 298 |
+| BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-014 | QUERY | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 217 |
+| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 268 |
+| BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015 | EFFECT | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 286 |
+| BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-010 | QUERY | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 306 |
 
 #### BR-SYS-VERIFY-003 term_ref: TERM-SYS-003
 
@@ -5724,7 +5735,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | SYS-ACTION-BUS | src/services/uiCommandRegistry.ts | 239 |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | SYS-ACTION-BUS | src/services/uiCommandRegistry.ts | 247 |
 
 #### BR-SYS-VERIFY-003 term_ref: TERM-SYS-005
 
@@ -6413,7 +6424,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | SYS-ACTION-BUS | src/services/uiCommandRegistry.ts | 239 |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | SYS-ACTION-BUS | src/services/uiCommandRegistry.ts | 247 |
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-007 | IO | SYS-ACTION-BUS | src-tauri/src/action_engine/router.rs | 142 |
 | BR-AG-DATA-018-QUERY-AG-AG-ACTION-ENGINE-002 | QUERY | AG-ACTION-ENGINE | src-tauri/src/ag/action_meta_tools.rs | 97 |
 | BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003 | RB | AG-ACTION-ENGINE | src-tauri/src/ag/action_meta_tools.rs | 327 |
@@ -7201,6 +7212,7 @@
 | UTIL-SYS-SYS-UI-BRIDGE-020 | src/services/uiAgentBridgeUde.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-021 | src/services/uiAgentBridgeUde.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-022 | src/services/visualCapture.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-023 | src/store/themeStore.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
