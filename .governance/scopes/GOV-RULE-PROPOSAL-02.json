@@ -1,0 +1,20 @@
+{
+  "id": "GOV-RULE-PROPOSAL-02",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "PLANNING",
+  "status": "PENDING",
+  "confirmation": "PENDING",
+  "confirmation_basis": "2026-12-09 人类选择 B 路径；仅出草案，未改任何受保护文档。",
+  "issue_trace": ".governance/issues/GOV-RULE-PROPOSAL-02.md",
+  "scope_reason": "为 ED 剩余 41 条无规则符号起草 5 条规则（UDE 目录/剪贴板/图注/演示导出/工作表模型），覆盖 catalogRegistry、pasteOptions、captionHelper、SlideshowOverlay+pptxExport、sheet 模型与渲染。",
+  "allowed_files": [
+    ".governance/issues/GOV-RULE-PROPOSAL-02.md",
+    ".governance/scopes/GOV-RULE-PROPOSAL-02.json",
+    ".governance/issues/GOV-ANCHOR-ALIGN-01.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "草案未生效：需人类逐条批准后才能改 ED 设计文档并补 41 条标注。"
+  ]
+}
