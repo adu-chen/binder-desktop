@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:29:01.226Z -->
+<!-- 最后生成时间：2026-12-09T15:33:17.421Z -->
 
 ### 模块编码表
 
@@ -1429,7 +1429,21 @@
 | UTIL-DOC-DOC-CONVERT-395 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 129 | - |
 | UTIL-DOC-DOC-CONVERT-394 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 152 | - |
 | UTIL-DOC-DOC-CONVERT-393 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 176 | - |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/section.ts | 403 | ED-EDIT |
+| UTIL-DOC-DOC-CONVERT-464 | UTIL | [] | src/docxEngine/section.ts | 84 | - |
+| UTIL-DOC-DOC-CONVERT-463 | UTIL | [] | src/docxEngine/section.ts | 148 | - |
+| UTIL-DOC-DOC-CONVERT-462 | UTIL | [] | src/docxEngine/section.ts | 165 | - |
+| UTIL-DOC-DOC-CONVERT-461 | UTIL | [] | src/docxEngine/section.ts | 223 | - |
+| UTIL-DOC-DOC-CONVERT-460 | UTIL | [] | src/docxEngine/section.ts | 250 | - |
+| UTIL-DOC-DOC-CONVERT-459 | UTIL | [] | src/docxEngine/section.ts | 277 | - |
+| UTIL-DOC-DOC-CONVERT-458 | UTIL | [] | src/docxEngine/section.ts | 408 | - |
+| UTIL-DOC-DOC-CONVERT-457 | UTIL | [] | src/docxEngine/section.ts | 429 | - |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/section.ts | 467 | ED-EDIT |
+| UTIL-DOC-DOC-CONVERT-470 | UTIL | [] | src/docxEngine/sources.ts | 17 | - |
+| UTIL-DOC-DOC-CONVERT-469 | UTIL | [] | src/docxEngine/sources.ts | 34 | - |
+| UTIL-DOC-DOC-CONVERT-468 | UTIL | [] | src/docxEngine/sources.ts | 121 | - |
+| UTIL-DOC-DOC-CONVERT-467 | UTIL | [] | src/docxEngine/sources.ts | 153 | - |
+| UTIL-DOC-DOC-CONVERT-466 | UTIL | [] | src/docxEngine/sources.ts | 172 | - |
+| UTIL-DOC-DOC-CONVERT-465 | UTIL | [] | src/docxEngine/sources.ts | 186 | - |
 | UTIL-DOC-DOC-CONVERT-449 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 34 | - |
 | UTIL-DOC-DOC-CONVERT-448 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 55 | - |
 | UTIL-DOC-DOC-CONVERT-447 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 82 | - |
@@ -1437,6 +1451,12 @@
 | UTIL-DOC-DOC-CONVERT-445 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 126 | - |
 | UTIL-DOC-DOC-CONVERT-444 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 147 | - |
 | UTIL-DOC-DOC-CONVERT-443 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 194 | - |
+| UTIL-DOC-DOC-CONVERT-476 | UTIL | [] | src/docxEngine/theme.ts | 19 | - |
+| UTIL-DOC-DOC-CONVERT-475 | UTIL | [] | src/docxEngine/theme.ts | 82 | - |
+| UTIL-DOC-DOC-CONVERT-474 | UTIL | [] | src/docxEngine/theme.ts | 110 | - |
+| UTIL-DOC-DOC-CONVERT-473 | UTIL | [] | src/docxEngine/theme.ts | 177 | - |
+| UTIL-DOC-DOC-CONVERT-472 | UTIL | [] | src/docxEngine/theme.ts | 207 | - |
+| UTIL-DOC-DOC-CONVERT-471 | UTIL | [] | src/docxEngine/theme.ts | 240 | - |
 | UTIL-DOC-DOC-CONVERT-335 | UTIL | [] | src/docxEngine/xml-utils.ts | 25 | - |
 | UTIL-DOC-DOC-CONVERT-336 | UTIL | [] | src/docxEngine/xml-utils.ts | 37 | - |
 | UTIL-DOC-DOC-CONVERT-337 | UTIL | [] | src/docxEngine/xml-utils.ts | 52 | - |
@@ -3111,7 +3131,7 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108 | RB | ED-EDIT | src/docxEngine/headerFooterPatch.ts | 104 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 90 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | ED-EDIT | src/docxEngine/pmToDocxPatch.ts | 2887 |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 403 |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 467 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | ED-EDIT | src/docxEngine/styleRegistry.ts | 148 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 111 |
@@ -3394,7 +3414,7 @@
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102 | QUERY | ED-EDIT | src/docxEngine/index.ts | 169 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 90 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | ED-EDIT | src/docxEngine/pmToDocxPatch.ts | 2887 |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 403 |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 467 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | ED-EDIT | src/docxEngine/styleRegistry.ts | 148 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
@@ -5313,6 +5333,26 @@
 | UTIL-DOC-DOC-CONVERT-452 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-451 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-450 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-464 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-463 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-462 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-461 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-460 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-459 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-458 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-457 | src/docxEngine/section.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-470 | src/docxEngine/sources.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-469 | src/docxEngine/sources.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-468 | src/docxEngine/sources.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-467 | src/docxEngine/sources.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-466 | src/docxEngine/sources.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-465 | src/docxEngine/sources.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-476 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-475 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-474 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-473 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-472 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-471 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

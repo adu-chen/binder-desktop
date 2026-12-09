@@ -1042,3 +1042,163 @@ codes: UTIL-DOC-DOC-CONVERT-450
 已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-464
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: sectionSettingsFromXml 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-463
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: readSectionSettings 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-462
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: xmlFlagOn 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-461
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: applyPageNumType 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-460
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: readSections 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-459
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: applySectionSettings 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-458
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: applySectionStartType 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-457
+文件: src/docxEngine/section.ts
+分类: VALID_EMPTY
+原因: readPageColor 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-470
+文件: src/docxEngine/sources.ts
+分类: VALID_EMPTY
+原因: findSourcesPart 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-469
+文件: src/docxEngine/sources.ts
+分类: VALID_EMPTY
+原因: parseSourcesXml 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-468
+文件: src/docxEngine/sources.ts
+分类: VALID_EMPTY
+原因: buildSourcesXml 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-467
+文件: src/docxEngine/sources.ts
+分类: VALID_EMPTY
+原因: buildSourcesItemPropsXml 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-466
+文件: src/docxEngine/sources.ts
+分类: VALID_EMPTY
+原因: citationText 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-465
+文件: src/docxEngine/sources.ts
+分类: VALID_EMPTY
+原因: bibliographyLine 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-476
+文件: src/docxEngine/theme.ts
+分类: VALID_EMPTY
+原因: readThemeFonts 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-475
+文件: src/docxEngine/theme.ts
+分类: VALID_EMPTY
+原因: applyThemeFonts 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-474
+文件: src/docxEngine/theme.ts
+分类: VALID_EMPTY
+原因: readThemeColors 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-473
+文件: src/docxEngine/theme.ts
+分类: VALID_EMPTY
+原因: resolveThemeColor 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-472
+文件: src/docxEngine/theme.ts
+分类: VALID_EMPTY
+原因: applyThemeColors 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-471
+文件: src/docxEngine/theme.ts
+分类: VALID_EMPTY
+原因: buildThemeXml 为纯 XML 读写/主题与分节设置转换（apply* 均返回新字符串，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

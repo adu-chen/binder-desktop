@@ -13,6 +13,14 @@ export const CUSTOM_XML_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml'
 
 /** find the zip path of the existing b:Sources custom xml part, if any */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-470
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=SourcesPartPathOrNull | does_not=own_decision
+ */
 export async function findSourcesPart(zip: JSZip): Promise<string | null> {
   for (const name of Object.keys(zip.files)) {
     if (!/^customXml\/item\d+\.xml$/.test(name)) continue
@@ -22,6 +30,14 @@ export async function findSourcesPart(zip: JSZip): Promise<string | null> {
   return null
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-469
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SourcesXml | out=SourceInfoList | does_not=own_decision
+ */
 export function parseSourcesXml(xml: string): SourceInfo[] {
   const out: SourceInfo[] = []
   const re = /<b:Source>([\s\S]*?)<\/b:Source>/g
@@ -101,6 +117,14 @@ function sourceEntryXml(source: SourceInfo): string {
  * root element attributes (SelectedStyle citation style) come from the original document,
  * and only new/edited entries are rebuilt from the modeled fields.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-468
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SourceInfoListAndOriginalXml | out=SourcesXmlFragment | does_not=own_decision
+ */
 export function buildSourcesXml(sources: SourceInfo[], originalXml: string | null = null): string {
   const originals = new Map<string, { xml: string; parsed: SourceInfo }>()
   let rootOpen =
@@ -125,6 +149,14 @@ export function buildSourcesXml(sources: SourceInfo[], originalXml: string | nul
   return rootOpen + body + '</b:Sources>'
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-467
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NoInput | out=SourcesItemPropsXmlFragment | does_not=own_decision
+ */
 export function buildSourcesItemPropsXml(): string {
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
@@ -136,12 +168,28 @@ export function buildSourcesItemPropsXml(): string {
 }
 
 /** in-text citation, e.g. "(Smith, 2024)" */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-466
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SourceInfo | out=CitationText | does_not=own_decision
+ */
 export function citationText(source: SourceInfo): string {
   const author = source.author || source.title
   return source.year ? `(${author}, ${source.year})` : `(${author})`
 }
 
 /** one bibliography line in a simple APA-like format */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-465
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SourceInfo | out=BibliographyLineText | does_not=own_decision
+ */
 export function bibliographyLine(source: SourceInfo): string {
   const parts: string[] = []
   if (source.author) parts.push(source.author + '.')

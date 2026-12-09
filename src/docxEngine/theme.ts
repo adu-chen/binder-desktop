@@ -15,6 +15,14 @@ export const THEME_REL_TYPE =
 export const THEME_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.theme+xml'
 
 /** read the latin/ea/cs major+minor typefaces from theme1.xml */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-476
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeXml | out=ThemeFontsOrNull | does_not=own_decision
+ */
 export function readThemeFonts(themeXml: string): ThemeFonts | null {
   const major = fontOf(themeXml, 'a:majorFont')
   const minor = fontOf(themeXml, 'a:minorFont')
@@ -70,6 +78,14 @@ function applyFontGroup(xml: string, tag: string, typeface: string, eastAsia?: s
   return xml.replace(section, next)
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-475
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeXmlAndThemeFonts | out=PatchedThemeXml | does_not=own_decision
+ */
 export function applyThemeFonts(themeXml: string, fonts: ThemeFonts): string {
   let xml = applyFontGroup(themeXml, 'a:majorFont', fonts.major, fonts.eastAsia)
   xml = applyFontGroup(xml, 'a:minorFont', fonts.minor, fonts.eastAsia)
@@ -90,6 +106,14 @@ const COLOR_TAGS = [
 /** all clrScheme slots, including read-only ones (dk1/lt1 may be sysClr) */
 const READ_TAGS = ['dk1', 'lt1', ...COLOR_TAGS, 'hlink', 'folHlink'] as const
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-474
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeXml | out=ThemeColorsOrNull | does_not=own_decision
+ */
 export function readThemeColors(themeXml: string): ThemeColors | null {
   const scheme = sectionOf(themeXml, 'a:clrScheme')
   if (!scheme) return null
@@ -149,6 +173,14 @@ export const DEFAULT_THEME_COLORS: Readonly<ThemeColors> = {
  * hex 00-FF) against the palette. sRGB per-channel approximation of Word's
  * tint/shade math — close enough for display; w:val stays authoritative on save.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-473
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeColorRefAndColorsAndTintShade | out=ResolvedColorHex | does_not=own_decision
+ */
 export function resolveThemeColor(
   themeColor: string,
   colors: ThemeColors,
@@ -171,6 +203,14 @@ export function resolveThemeColor(
   return rgb.map((c) => Math.round(c).toString(16).padStart(2, '0').toUpperCase()).join('')
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-472
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeXmlAndThemeColors | out=PatchedThemeXml | does_not=own_decision
+ */
 export function applyThemeColors(themeXml: string, colors: ThemeColors): string {
   let scheme = sectionOf(themeXml, 'a:clrScheme')
   if (!scheme) return themeXml
@@ -195,6 +235,14 @@ export function applyThemeColors(themeXml: string, colors: ThemeColors): string 
  * Minimal but complete theme part for documents that have none (e.g. the
  * blank template). Word requires fmtScheme; this ships the standard Office
  * format scheme skeleton.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-471
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeFontsAndColors | out=ThemeXmlFragment | does_not=own_decision
  */
 export function buildThemeXml(fonts: ThemeFonts, colors: ThemeColors): string {
   const c = (tag: (typeof COLOR_TAGS)[number]) =>

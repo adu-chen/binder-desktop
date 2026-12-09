@@ -27,12 +27,15 @@
     "src/docxEngine/math.ts",
     "src/docxEngine/parse-vml.ts",
     "src/docxEngine/styleCascadeResolver.ts",
-    "src/docxEngine/parse-package.ts"
+    "src/docxEngine/parse-package.ts",
+    "src/docxEngine/section.ts",
+    "src/docxEngine/sources.ts",
+    "src/docxEngine/theme.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 11+ 共 135 条未标注符号待处理（v2SessionStore 26、parse-block-passes 6 等含副作用的文件需先定规则）。",
-    "批次 10（styleCascadeResolver/parse-package 14 条）已交付：全部 UTIL。"
+    "批次 12+ 共 115 条未标注符号待处理（v2SessionStore 26、parse-block-passes 6、pagination-lines 10 等含副作用文件需先定规则）。",
+    "批次 11（section/sources/theme 20 条）已交付：全部 UTIL。"
   ]
 }

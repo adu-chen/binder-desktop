@@ -80,6 +80,14 @@ function pageBorderPropsOf(xml: string): SectionSettings['pageBorderProps'] {
 }
 
 /** Page setup from one w:sectPr XML slice. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-464
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SectionPropertiesXml | out=SectionSettings | does_not=own_decision
+ */
 export function sectionSettingsFromXml(xml: string): SectionSettings {
   const pgSz = /<w:pgSz[^>]*\/?>/.exec(xml)?.[0] ?? ''
   const pgMar = /<w:pgMar[^>]*\/?>/.exec(xml)?.[0] ?? ''
@@ -136,6 +144,14 @@ function textDirectionOf(xml: string): string | undefined {
 }
 
 /** Read page setup from the trailing (hidden) w:sectPr. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-463
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParsedDoc | out=SectionSettings | does_not=own_decision
+ */
 export function readSectionSettings(parsed: ParsedDoc): SectionSettings {
   const sectBlock = parsed.blocks.find((b) => b.hidden && b.originalXml?.includes('<w:sectPr'))
   return sectionSettingsFromXml(sectBlock?.originalXml ?? '')
@@ -145,6 +161,14 @@ const SECT_PR_RE = /<w:sectPr[^>]*\/>|<w:sectPr[\s\S]*?<\/w:sectPr>/
 
 /** On/off flag element (w:titlePg, w:evenAndOddHeaders, …) present and not switched
  *  off: matches self-closing and paired forms, w:val="0|false|off" counts as off. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-462
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=XmlFragmentAndTagName | out=FlagOnBoolean | does_not=own_decision
+ */
 export function xmlFlagOn(xml: string, tag: string): boolean {
   for (const m of xml.matchAll(new RegExp(`<${tag}(?=[\\s/>])[^>]*>`, 'g'))) {
     const val = /w:val="([^"]*)"/.exec(m[0])?.[1]
@@ -195,6 +219,14 @@ function sectionFromSectPr(
  * page number; undefined fields are omitted, and the tag is removed when both are unset).
  * Schema order: pgNumType comes after pgMar/pgBorders and before cols/docGrid.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-461
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SectPrXmlAndPageNumberFormat | out=PatchedSectPrXml | does_not=own_decision
+ */
 export function applyPageNumType(
   sectPrXml: string,
   fmt: string | undefined,
@@ -213,6 +245,14 @@ export function applyPageNumType(
  * Enumerate every section in document order. A paragraph-level w:sectPr
  * (section-break paragraph) closes its section; the trailing hidden sectPr closes the last.
  * Block ranges use docxIndex (body child order), boundaries inclusive.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-460
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParsedDoc | out=SectionInfoList | does_not=own_decision
  */
 export function readSections(parsed: ParsedDoc): SectionInfo[] {
   const sections: SectionInfo[] = []
@@ -233,6 +273,14 @@ export function readSections(parsed: ParsedDoc): SectionInfo[] {
 }
 
 /** Rewrite pgSz / pgMar inside a w:sectPr XML slice, preserving everything else. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-459
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SectPrXmlAndSectionSettings | out=PatchedSectPrXml | does_not=own_decision
+ */
 export function applySectionSettings(sectPrXml: string, settings: SectionSettings): string {
   const orient = settings.orientation === 'landscape' ? ' w:orient="landscape"' : ''
   const pgSz = `<w:pgSz w:w="${settings.pageWidth}" w:h="${settings.pageHeight}"${orient}/>`
@@ -356,6 +404,14 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
  * one). nextPage is the default and is written by removing the tag; w:type comes before
  * pgSz in CT_SectPr.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-458
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SectPrXmlAndSectionStartType | out=PatchedSectPrXml | does_not=own_decision
+ */
 export function applySectionStartType(
   sectPrXml: string,
   type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn',
@@ -369,6 +425,14 @@ export function applySectionStartType(
 }
 
 /** Read the page color (w:background) from document.xml; null when unset. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-457
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParsedDoc | out=PageColorHexOrNull | does_not=own_decision
+ */
 export function readPageColor(parsed: ParsedDoc): string | null {
   const m = /<w:background[^>]*w:color="([0-9A-Fa-f]{6})"/.exec(parsed.internal.documentXml)
   return m ? m[1].toUpperCase() : null
