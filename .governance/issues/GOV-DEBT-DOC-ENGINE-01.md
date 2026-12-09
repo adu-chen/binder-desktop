@@ -32,7 +32,9 @@
 | **13（已交付）** | `pagination-lines.ts` + `pagination-measure.ts` | 18 | 5 UTIL + 7 QUERY + 6 EFFECT，统一绑 `BR-ED-DATA-003` |
 | **14（已交付）** | 20 个零散文件 | 33 | 29 UTIL + 3 EFFECT(dom) + 1 EFFECT(dom, BR-PRV-DATA-002) |
 | **15（已交付）** | `engine.ts`(4) + `parse-block-passes.ts`(6) + `applyTocEntryNumbers`(1) | 11 | 6 UTIL + 5 EFFECT（`BR-DOC-DATA-002`） |
-| 16 | `v2SessionStore.ts` | 26 | 会话状态存储，需绑定 `BR-CORE-STATE-*` / `BR-ED-DATA-011` |
+| **16（已交付）** | `src/docxEngine/v2SessionStore.ts` | 26 | 8 QUERY + 18 EFFECT，统一绑 `BR-ED-DATA-011`（同一产物单一版本化会话） |
+
+**状态：完成。** docxEngine + documentLayout 共 303 条未标注导出全部清偿（2026-12-09）。
 
 ## 3. 批次 1 明细
 
@@ -49,6 +51,14 @@
 - 每条 boundary 用具体实体名（如 `ParagraphXmlFragment → ThinRuleParagraphBoolean`）；
 - triage 追加 44 条 `VALID_EMPTY`；
 - 基线 1514 → **1470**（−44）。
+
+## 3.16 批次 16 明细（2026-12-09，收口）
+
+- 26 个函数按读写分 8 QUERY / 18 EFFECT，统一绑 `BR-ED-DATA-011`：
+  「同一可编辑产物只有一个版本化会话，每个事务只记账一次」；
+- codes `BR-ED-DATA-011-{QUERY|EFFECT}-ED-ED-EDIT-*`；
+- boundary 区分 `does_not=createSecondSessionForSameArtifact` / `does_not=touchDiskContent`；
+- 基线 1251 → **1225**（−26）；ADUS @GOV 块 1133。
 
 ## 4. 边界
 

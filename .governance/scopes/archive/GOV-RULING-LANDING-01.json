@@ -2,7 +2,7 @@
   "id": "GOV-RULING-LANDING-01",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "VALIDATION",
-  "status": "IN_PROGRESS",
+  "status": "COMPLETED",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-09 人类裁决清单 ①A′ ②A ③A+owner ④A ⑤授权 ⑥A ⑦30 天 ⑧-⑪接受建议，授权一次性落地。",
   "issue_trace": ".governance/issues/GOV-RULING-LANDING-01.md",
@@ -26,6 +26,8 @@
   "stop_conditions": [],
   "unresolved_items": [
     "L0-2 提案仅产出清单（84 条），未执行任何源码改动。",
-    "AG 用例基线断言 256 vs 257 属外部，未代为吸收。"
-  ]
+    "AG 用例基线断言 256 vs 257 属外部，未代为吸收。",
+    "2026-12-09 收口：docxEngine/documentLayout 303/303 已清偿；剩余存量在其他模块（ED 组件等）。"
+  ],
+  "_archived_at": "2026-12-09T15:46:30.797Z"
 }

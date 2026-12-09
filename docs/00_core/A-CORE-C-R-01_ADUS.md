@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:44:43.673Z -->
+<!-- 最后生成时间：2026-12-09T15:46:02.976Z -->
 
 ### 模块编码表
 
@@ -1821,7 +1821,33 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/pmToDocxPatch.ts | 2895 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/styleCascadeResolver.ts | 4 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/styleRegistry.ts | 148 | - |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-ED-016 | src/docxEngine/v2SessionStore.ts | 111 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-392 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 92 | - |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-ED-016 | src/docxEngine/v2SessionStore.ts | 119 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-391 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 161 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-373 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 188 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-372 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 200 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-371 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 223 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-390 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 235 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-389 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 249 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-388 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 263 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-387 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 282 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-386 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 299 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-370 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 317 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-385 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 329 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-384 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 348 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-383 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 367 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-382 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 387 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-381 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 408 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-380 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 425 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-369 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 467 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-368 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 501 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-379 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 535 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-378 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 570 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-367 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 589 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-377 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 622 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-366 | QUERY | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 637 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-376 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 651 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 675 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-136, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-136 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/docxUde/adapters.ts | 52 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007 | src/docxUde/blockAndObjectOps.ts | 42 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-152, BR-AG-DATA-018-DATA-ED-ED-EDIT-152 | DATA | BR-ED-DATA-001, BR-AG-DATA-018 term_ref: TERM-ED-020 | src/docxUde/catalogRegistry.ts | 7 | AG-TOOL |
@@ -3228,7 +3254,7 @@
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 467 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | ED-EDIT | src/docxEngine/styleRegistry.ts | 148 |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 111 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 119 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | ED-EDIT | src/docxUde/linter.ts | 7 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 31 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 974 |
@@ -3592,7 +3618,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 111 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 119 |
 
 #### BR-ED-DATA-003 term_ref: TERM-ED-018
 
@@ -3727,6 +3753,32 @@
 | BR-ED-DATA-011-RB-ED-ED-EDIT-342 | RB | ED-EDIT | src/components/ed/sheet/hooks/useSheetDataActions.ts | 76 |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-341 | RB | ED-EDIT | src/components/ed/sheet/hooks/useSheetKeyboard.ts | 57 |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-343 | RB | ED-EDIT | src/components/ed/sheet/hooks/useSheetViewport.ts | 36 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-392 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 92 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-391 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 161 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-373 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 188 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-372 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 200 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-371 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 223 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-390 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 235 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-389 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 249 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-388 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 263 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-387 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 282 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-386 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 299 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-370 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 317 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-385 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 329 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-384 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 348 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-383 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 367 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-382 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 387 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-381 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 408 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-380 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 425 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-369 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 467 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-368 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 501 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-379 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 535 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-378 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 570 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-367 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 589 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-377 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 622 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-366 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 637 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-376 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 651 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 675 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | ED-EDIT | src/services/xlsxService.ts | 375 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | ED-EDIT | src/services/xlsxService.ts | 416 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | ED-EDIT | src/services/xlsxService.ts | 442 |

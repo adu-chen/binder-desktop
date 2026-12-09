@@ -88,6 +88,14 @@ function bumpRevision(relPath: string, entry: DocxV2SessionEntry): void {
 }
 
 /** 将同一 UDE 事务内的多次正文 + 非内容域写入合并为严格 +1 的原子 docRevision 递增。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-392
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DocxSessionRelPathAndMutationFn | out=CommittedMutationResult | effect=memory | does_not=allowPartialReentrantCommit
+ */
 export function withDocxV2AtomicRevision<T>(relPath: string, fn: () => T): T {
   const depth = atomicRevisionDepth.get(relPath) ?? 0;
   atomicRevisionDepth.set(relPath, depth + 1);
@@ -149,6 +157,14 @@ export function setDocxV2BaseSession(
 }
 
 /** 同步当前 BDocx 会话的实时 ProseMirror JSON（支持惰性 getter，长文档击键零全树序列化开销）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-391
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndPmDoc | out=UpdatedSessionEntry | effect=memory | does_not=dirtyDiskContent
+ */
 export function updateDocxV2PmDoc(
   relPath: string,
   pmDocOrGetter: JSONContent | (() => JSONContent),
@@ -168,10 +184,26 @@ export function updateDocxV2PmDoc(
 }
 
 /** 读取当前 BDocx 会话的单调递增版本号（未加载会话返回 0）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-373
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=RevisionNumber | does_not=own_decision
+ */
 export function getDocxV2Revision(relPath: string): number {
   return sessions.get(relPath)?.docRevision ?? 0;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-372
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=DocxV2SessionEntryOrNull | does_not=own_decision
+ */
 export function getDocxV2Session(relPath: string): DocxV2SessionEntry | null {
   const existing = sessions.get(relPath);
   if (!existing) return null;
@@ -187,22 +219,54 @@ export function getDocxV2Session(relPath: string): DocxV2SessionEntry | null {
   return existing;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-371
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=StylesCssOrUndefined | does_not=own_decision
+ */
 export function getDocxV2StylesCss(relPath: string): string | undefined {
   return sessions.get(relPath)?.stylesCss;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-390
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=ClearedSessionEntry | effect=memory | does_not=touchDiskContent
+ */
 export function clearDocxV2Session(relPath: string): void {
   sessions.delete(relPath);
   notifyCommentListeners(relPath);
 }
 
 /** 切换/重置 workspace 时清空全部 BDocx 内存会话与独立批注缓存，防止跨工作区串档。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-389
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=AllSessionsCleared | effect=memory | does_not=touchDiskContent
+ */
 export function clearAllDocxV2Sessions(): void {
   sessions.clear();
   standaloneComments.clear();
   notifyCommentListeners(null);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-388
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndStylePatch | out=SessionWithStyleOverride | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2StyleOverride(
   relPath: string,
   styleId: string,
@@ -214,6 +278,14 @@ export function recordDocxV2StyleOverride(
   bumpRevision(relPath, entry);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-387
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndStyleId | out=SessionWithoutStyleOverride | effect=memory | does_not=touchDiskContent
+ */
 export function clearDocxV2StyleOverride(relPath: string, styleId: string): void {
   const entry = sessions.get(relPath);
   if (!entry) return;
@@ -223,6 +295,14 @@ export function clearDocxV2StyleOverride(relPath: string, styleId: string): void
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-386
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndPageSetupMeta | out=SessionWithPageSetupOverride | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2PageSetupOverride(
   relPath: string,
   pageSetup: PageSetupMeta | null,
@@ -233,10 +313,26 @@ export function recordDocxV2PageSetupOverride(
   bumpRevision(relPath, entry);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-370
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=PageSetupMetaOrNull | does_not=own_decision
+ */
 export function getDocxV2PageSetupOverride(relPath: string): PageSetupMeta | null {
   return sessions.get(relPath)?.pageSetupOverride ?? null;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-385
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndMetaOverride | out=SessionWithMetaOverride | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2MetaOverride(
   relPath: string,
   meta: NonNullable<DocxV2SessionEntry["metaOverrides"]>,
@@ -248,6 +344,14 @@ export function recordDocxV2MetaOverride(
 }
 
 /** 原子整体替换（或清空）metaOverrides，供 UDE Reject 回滚时彻底撤销新增/修改的文档核心属性。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-384
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndMetaOverrides | out=SessionWithReplacedMetaOverride | effect=memory | does_not=touchDiskContent
+ */
 export function replaceDocxV2MetaOverride(
   relPath: string,
   meta: DocxV2SessionEntry["metaOverrides"],
@@ -259,6 +363,14 @@ export function replaceDocxV2MetaOverride(
   bumpRevision(relPath, entry);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-383
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathPartKindAndParagraphs | out=SessionWithHeaderFooterOverride | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2HeaderFooterOverride(
   relPath: string,
   partPath: string,
@@ -271,6 +383,14 @@ export function recordDocxV2HeaderFooterOverride(
   bumpRevision(relPath, entry);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-382
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathPartKindAndRichParagraphs | out=SessionWithRichHeaderFooterOverride | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2RichHeaderFooterOverride(
   relPath: string,
   partPath: string,
@@ -284,6 +404,14 @@ export function recordDocxV2RichHeaderFooterOverride(
   bumpRevision(relPath, entry);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-381
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndPartPath | out=SessionWithoutHeaderFooterOverride | effect=memory | does_not=touchDiskContent
+ */
 export function clearDocxV2HeaderFooterOverride(relPath: string, partPath: string): void {
   const entry = sessions.get(relPath);
   if (!entry) return;
@@ -293,6 +421,14 @@ export function clearDocxV2HeaderFooterOverride(relPath: string, partPath: strin
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-380
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathNoteKindAndOverrides | out=SessionWithNoteOverride | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2NoteOverride(
   relPath: string,
   kind: NoteKind,
@@ -327,6 +463,14 @@ export function recordDocxV2NoteOverride(
 }
 
 /** 获取当前会话的实时脚注/尾注映射（合并 initialNotes 与增量 noteOverrides，供 UDE 水合与 Linter 使用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-369
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=DocxV2NotesView | does_not=own_decision
+ */
 export function getDocxV2Notes(relPath: string): {
   footnotes: Record<string, string>;
   endnotes: Record<string, string>;
@@ -353,6 +497,14 @@ export function getDocxV2Notes(relPath: string): {
   return { footnotes, endnotes };
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-368
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=PatchDocxOptionsOrUndefined | does_not=own_decision
+ */
 export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | undefined {
   const entry = sessions.get(relPath);
   const extraComments = standaloneComments.get(relPath) ?? [];
@@ -379,6 +531,14 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
 }
 
 /** 保存成功后原子更新基准字节；仅在无并发新编辑时清空已提交的增量部件覆写。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-379
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndSavedBytes | out=SessionWithCommittedBytes | effect=memory | does_not=dirtyDiskContent
+ */
 export function commitDocxV2SavedBytes(
   relPath: string,
   nextBytes: Uint8Array,
@@ -406,6 +566,14 @@ export function commitDocxV2SavedBytes(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-378
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathRevisionAndHashes | out=SessionWithPreviewHashAlias | effect=memory | does_not=touchDiskContent
+ */
 export function recordDocxV2PreviewHashAlias(
   relPath: string,
   revision: number,
@@ -417,6 +585,14 @@ export function recordDocxV2PreviewHashAlias(
   entry.previewHashAlias = { revision, stagedHash, liveHash };
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-367
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=PreviewHashAliasOrUndefined | does_not=own_decision
+ */
 export function getDocxV2PreviewHashAlias(
   relPath: string,
 ): { revision: number; stagedHash: string; liveHash: string } | null {
@@ -442,6 +618,14 @@ function notifyCommentListeners(relPath: string | null): void {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-377
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=CommentChangeListener | out=CommentSubscriptionDisposer | effect=memory | does_not=tearDownOtherSubscribers
+ */
 export function subscribeDocxV2Comments(listener: (relPath: string | null) => void): () => void {
   commentListeners.add(listener);
   return () => {
@@ -449,12 +633,28 @@ export function subscribeDocxV2Comments(listener: (relPath: string | null) => vo
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-366
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=DocxV2CommentList | does_not=own_decision
+ */
 export function getDocxV2Comments(relPath: string): DocxV2CommentItem[] {
   const entry = sessions.get(relPath);
   if (entry) return [...entry.comments];
   return [...(standaloneComments.get(relPath) ?? [])];
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-376
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndCommentItem | out=SessionCommentList | effect=memory | does_not=touchDiskContent
+ */
 export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem): DocxV2CommentItem[] {
   const entry = sessions.get(relPath);
   const list = entry ? entry.comments : (standaloneComments.get(relPath) ?? []);
@@ -471,6 +671,14 @@ export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem)
   return [...next];
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndCommentId | out=SessionCommentList | effect=memory | does_not=touchDiskContent
+ */
 export function deleteDocxV2Comment(relPath: string, commentId: string): DocxV2CommentItem[] {
   const entry = sessions.get(relPath);
   const list = entry ? entry.comments : (standaloneComments.get(relPath) ?? []);
