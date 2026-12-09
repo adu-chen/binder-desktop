@@ -1,0 +1,37 @@
+{
+  "id": "TEST-GATE-ED-DOCX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单「任务单 2：TEST-GATE-ED-DOCX-01（对应 W-93 前端 ED 部分）」并明确要求：修生产不得弱化断言、歧义立即停止确认。",
+  "issue_trace": ".governance/issues/TEST-GATE-ED-DOCX-01.md",
+  "scope_reason": "关闭 W-93 前端 ED 相关 4 条红用例：三线表 Decoration 生产回归修复、脚注 N-2 与批注 M-2 两条生产缺口修复、对象矩阵 math 契约漂移的测试同步。",
+  "allowed_files": [
+    ".governance/issues/TEST-GATE-ED-DOCX-01.md",
+    ".governance/scopes/TEST-GATE-ED-DOCX-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/extensions/OoxmlNativeAttrsExtension.ts",
+    "src/components/ed/extensions/TableIdExtension.ts",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/docxEngine/v2SessionStore.ts",
+    "src/docxEngine/pmToDocxPatch.ts",
+    "src/services/edProjection.test.ts"
+  ],
+  "forbidden_files": [
+    "src/components/ag/**",
+    "src/services/ws*",
+    "src-tauri/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-*"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "外部脏文件 src-tauri/src/doc/pptx_session/mod.rs 无 Scope 认领，登记活跃 Scope 后 audit 将报 WORKTREE_CHANGE_UNOWNED；本单不代签、不 stash，须由对应工作组收口。"
+  ]
+}

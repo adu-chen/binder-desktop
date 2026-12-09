@@ -171,7 +171,11 @@ function syncTableWrapperStyles(view: EditorView): void {
     const tbl = wrapper.querySelector<HTMLTableElement>(":scope > table");
     if (!tbl) continue;
 
-    if (wrapper.getAttribute("data-ooxml-resolved-borders") === "1") {
+    // TEST-GATE-ED-DOCX-01：三线表 horizontal 语义预设需保留；none/grid 仍按 1:1 逐边样式清理。
+    const keepLegacyHorizontalPreset =
+      wrapper.getAttribute("data-binder-table-border") === "horizontal"
+      || tbl.getAttribute("data-binder-table-border") === "horizontal";
+    if (wrapper.getAttribute("data-ooxml-resolved-borders") === "1" && !keepLegacyHorizontalPreset) {
       tbl.removeAttribute("data-binder-table-border");
     }
 
@@ -262,13 +266,16 @@ export const OoxmlNativeAttrsExtension = Extension.create({
                 if (useResolvedOoxmlBorders) {
                   decoAttrs["data-ooxml-resolved-borders"] = "1";
                 }
-                if (
-                  !useResolvedOoxmlBorders
-                  && typeof node.attrs.borderStyle === "string"
+                // TEST-GATE-ED-DOCX-01：三线表 horizontal 是语义预设（仅约束左右无框线，上下框线仍由
+                // 逐单元格内联样式决定），即使已解析 OOXML 边框也必须保留该标记；none/grid 仍按 1:1 抑制。
+                const legacyBorderPreset =
+                  typeof node.attrs.borderStyle === "string"
                   && node.attrs.borderStyle
                   && node.attrs.borderStyle !== "full"
-                ) {
-                  decoAttrs["data-binder-table-border"] = node.attrs.borderStyle;
+                    ? node.attrs.borderStyle
+                    : null;
+                if (legacyBorderPreset && (!useResolvedOoxmlBorders || legacyBorderPreset === "horizontal")) {
+                  decoAttrs["data-binder-table-border"] = legacyBorderPreset;
                 }
                 if (node.attrs.ooxmlBidiVisual === true) {
                   decoAttrs["data-ooxml-bidi"] = "1";

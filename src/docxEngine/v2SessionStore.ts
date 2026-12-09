@@ -66,6 +66,11 @@ export interface DocxV2SessionEntry {
   initialNotes?: { footnotes: Record<string, string>; endnotes: Record<string, string> };
   comments: DocxV2CommentItem[];
   commentsDirty: boolean;
+  /**
+   * M-2：批注已随一次成功保存落盘。冷开（含首次打开、外部重载）为 false，`commitDocxV2SavedBytes`
+   * 后为 true，用于决定是否回传 `commentIdLookup`——冷开不得产生补丁选项，Save #2 起必须保留锚点映射。
+   */
+  commentsPersisted: boolean;
   /** 由 word/styles.xml 派生的编辑器作用域 CSS（还原 Quote/标题颜色/斜体等样式表继承外观）。 */
   stylesCss?: string;
 }
@@ -137,6 +142,7 @@ export function setDocxV2BaseSession(
       ? (existing?.comments ?? [])
       : (initialComments ? [...initialComments] : (existing?.comments ?? [])),
     commentsDirty: preserveDirtyComments,
+    commentsPersisted: preserveDirtyComments ? Boolean(existing?.commentsPersisted) : false,
     stylesCss: stylesCss !== undefined ? stylesCss : existing?.stylesCss,
   });
   notifyCommentListeners(relPath);
@@ -295,15 +301,13 @@ export function recordDocxV2NoteOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   const prev = entry.noteOverrides[kind] ?? {};
-  // N-2: 按时序去重并相互抵消 upsert / deleteIds，杜绝同会话“插后删”在保存时被复活
+  // N-2: 同一 id 的 upsert/deleteIds 不再互相抵消，而是在写入时按「先 upsert 后 delete」应用，
+  // 使删除始终胜出：既杜绝同会话「插后删」在保存时复活，也保留「编辑已有脚注后再删除」的编辑记录。
   const deleteSet = new Set(prev.deleteIds ?? []);
   const upsertList = [...(prev.upsert ?? [])];
 
   for (const delId of override.deleteIds ?? []) {
     deleteSet.add(delId);
-    for (let i = upsertList.length - 1; i >= 0; i -= 1) {
-      if (upsertList[i].id === delId) upsertList.splice(i, 1);
-    }
   }
   for (const up of override.upsert ?? []) {
     if (up.id) {
@@ -337,11 +341,12 @@ export function getDocxV2Notes(relPath: string): {
     ] as const) {
       const ov = entry.noteOverrides[kind];
       if (!ov) continue;
-      for (const delId of ov.deleteIds ?? []) {
-        delete target[delId];
-      }
+      // 与写回侧保持一致：先 upsert 后 delete，删除始终胜出。
       for (const up of ov.upsert ?? []) {
         if (up.id) target[up.id] = up.text;
+      }
+      for (const delId of ov.deleteIds ?? []) {
+        delete target[delId];
       }
     }
   }
@@ -358,9 +363,10 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
   const hasNotes = Boolean(entry && Object.keys(entry.noteOverrides).length > 0);
   const hasMeta = Boolean(entry?.metaOverrides && Object.keys(entry.metaOverrides).length > 0);
   const hasComments = entry ? entry.commentsDirty : comments.length > 0;
-  // M-2: 即使 commentsDirty=false（如 Save #2），只要会话持有批注，仍传入 commentIdLookup
-  // 供正文 <w:commentRangeStart> 稳定映射前端 cmt_* ID → OOXML 数字 w:id，避免二次保存剥离锚点。
-  const hasCommentLookup = !hasComments && comments.length > 0;
+  // M-2: 冷开（commentsPersisted=false）不产生补丁选项；Save #2 起即使 commentsDirty=false，
+  // 只要会话持有已落盘批注，仍传入 commentIdLookup，供正文 <w:commentRangeStart> 稳定映射
+  // 前端 cmt_* ID → OOXML 数字 w:id，避免二次保存剥离锚点。
+  const hasCommentLookup = !hasComments && comments.length > 0 && Boolean(entry?.commentsPersisted);
   if (!hasStyles && !hasHf && !hasNotes && !hasMeta && !hasComments && !hasCommentLookup) return undefined;
   return {
     ...(hasStyles && entry ? { styleOverrides: { ...entry.styleOverrides } } : {}),
@@ -394,6 +400,7 @@ export function commitDocxV2SavedBytes(
     initialNotes: mergedNotes,
     comments: existing?.comments ?? [],
     commentsDirty: keep ? Boolean(existing?.commentsDirty) : false,
+    commentsPersisted: true,
     stylesCss: existing?.stylesCss,
     previewHashAlias: null,
   });
