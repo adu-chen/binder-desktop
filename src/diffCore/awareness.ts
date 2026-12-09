@@ -77,6 +77,14 @@ function extractPmJsonPlainText(raw: string): string | null {
 }
 
 /** 将 diff 的 before/after 压缩为供 Agent 感知的短纯文本摘要（去 PM JSON、去标签、去内部块前缀、限长 120 字）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-003
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffText | out=AgentDiffSummary | does_not=own_decision
+ */
 export function summarizeDiffTextForAgent(raw: string | undefined | null, maxChars = SUMMARY_MAX_CHARS): string {
   if (!raw) return "";
   const pmText = extractPmJsonPlainText(raw);
@@ -96,6 +104,14 @@ export function summarizeDiffTextForAgent(raw: string | undefined | null, maxCha
 }
 
 /** 统一产出单条 Diff 的 before/after 短摘要：空 PM JSON 归一化为空串，纯样式/UDE 非内容域修改确保 beforeSummary !== afterSummary。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-004
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffPair | out=AgentDiffPairSummary | does_not=own_decision
+ */
 export function summarizeDiffPairForAgent(
   diff: Pick<DiffView, "before" | "after" | "styleOps" | "udeBatchPayload">,
   maxChars = SUMMARY_MAX_CHARS,
@@ -118,6 +134,14 @@ export interface SupersededDiffLink {
 }
 
 /** 投影同文档（或全工作区）因重叠被后序修改覆盖的因果链，供 docx_inspect 与观测账实核对使用。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-005
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffList | out=SupersededDiffLinkList | does_not=own_decision
+ */
 export function projectSupersededDiffLinks(
   relPath?: string,
   limit = 8,
@@ -143,6 +167,14 @@ export function projectSupersededDiffLinks(
 
 /**
  * 统一提取 DiffView 新建/拆分出的块 ID（同时覆盖 ude_batch 与 block_ops，不再遗漏 ude_batch）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-006
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffList | out=CreatedBlockIdSet | does_not=own_decision
  */
 export function collectCreatedBlockIdsForAwareness(diff: DiffView): string[] {
   const out: string[] = [];
@@ -175,6 +207,14 @@ export function collectCreatedBlockIdsForAwareness(diff: DiffView): string[] {
 }
 
 /** 提取跨宿主受影响目标标识（DOCX/MD 为 blockId，HTML 为 sid:<n>，Sheet 为 sheet!A1，PPTX 为 slide:<n>#<shape>）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-007
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffList | out=AffectedTargetList | does_not=own_decision
+ */
 export function collectAffectedTargetsForAwareness(diff: DiffView, anchor: DiffAnchor): string[] {
   if (anchor.kind === "html_dom") {
     const sids = [anchor.primarySid, ...(anchor.fallbackSids ?? [])].filter(
@@ -204,6 +244,14 @@ export function collectAffectedTargetsForAwareness(diff: DiffView, anchor: DiffA
  * 统一 Agent 变更感知投影（DiffCore 唯一出口）：
  * 供 agContextCollector、docx_inspect、html_inspect 及后续 sheet/pptx inspect 共享，
  * 确保 Agent 在任何编辑器模式下都清楚知晓“自己改过哪里、改了什么”。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-008
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffList | out=AgentDiffAwareness | does_not=own_decision
  */
 export function projectAgentDiffAwareness(
   options: ProjectAgentDiffAwarenessOptions = {},
@@ -253,6 +301,14 @@ export function projectAgentDiffAwareness(
 /**
  * 构建 `目标标识 -> pendingDiffId[]` 反向索引，供 docx_inspect(blocks) 与 html_inspect(outline)
  * 直接给被 Agent 修改/新增的节点打标。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-009
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=PendingDiffList | out=PendingDiffTargetIndex | does_not=own_decision
  */
 export function buildPendingDiffTargetIndex(relPath: string): Map<string, string[]> {
   const index = new Map<string, string[]>();

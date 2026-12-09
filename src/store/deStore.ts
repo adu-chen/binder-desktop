@@ -58,6 +58,14 @@ export type RustDiffState =
 
 /** Rust SM-DE-01 DiffState → DiffCard 视觉态（A-CORE-X-L-04 §6.2）。applying 落盘往返过渡态
  *  由 SM-WS-02 广播补充（Task 2-D），不在本映射。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-010
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=RustDiffState | out=DiffCardState | does_not=own_decision
+ */
 export function mapRustDiffState(s: RustDiffState): DiffCardState {
   switch (s) {
     case "Generating":
@@ -85,6 +93,14 @@ export type RustDiffApplyState =
 
 /** Rust SM-WS-02 DiffApplyState → DiffCard 视觉态（A-CORE-X-L-04 Task 2-D）。
  *  Applied→accepted（落盘完成）；Discarded/AwaitingDecision 由 SM-DE-01 驱动终态，本机不投影（null）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-011
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=WsApplyState | out=ApplyState | does_not=own_decision
+ */
 export function mapWsApplyState(s: RustDiffApplyState): DiffCardState | null {
   switch (s) {
     case "Applying":
@@ -133,6 +149,14 @@ export const EXPIRED_REASON_TEXT: Record<ExpiredReason, string> = {
 const SUPERSEDED_REASON_PREFIX = "superseded_by_diff:";
 
 /** 解析后端 `terminal_reason = "superseded_by_diff:<newDiffId>"` 中的后继 Diff ID。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-012
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=SupersededField | out=SupersededDiffIdOrNull | does_not=own_decision
+ */
 export function parseSupersededByDiffId(terminalReason?: string | null): string | undefined {
   if (!terminalReason || !terminalReason.startsWith(SUPERSEDED_REASON_PREFIX)) return undefined;
   const id = terminalReason.slice(SUPERSEDED_REASON_PREFIX.length).trim();
@@ -153,6 +177,14 @@ const NON_RETRYABLE_BACKGROUND_ERROR_CODES = new Set([
  * 2) 无 LogicalState 的纯后台 diff（draftMode=background）在 SM-WS-02 ApplyError 后，
  *    后端 pending_diffs 仍为 pending，非语义/冲突类错误允许经 Retry 再次尝试落盘；
  * 3) 编辑器预览未应用失败（draftPreviewState=failed）或非重试错误码禁止伪装为重试。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-013
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffError | out=RetryableBoolean | does_not=own_decision
  */
 export function canRetryDiffError(diff: DiffView | null | undefined): boolean {
   if (!diff || diff.state !== "error") return false;
@@ -368,6 +400,14 @@ function traceDraftPreview(id: string, state: Exclude<DraftPreviewState, "queued
 
 /** DiffCardState → GreenReview 2 态（仅未裁决卡；accepted/rejected/expired/error → 无装饰）。
  *  终态复位由裁决态派生，保存不再调整装饰。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-014
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffCardStateAndPayload | out=GreenReviewState | does_not=own_decision
+ */
 export function toGreenReview(s: DiffCardState): GreenReviewState | null {
   switch (s) {
     case "pending":
@@ -577,11 +617,27 @@ export const deStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-DE-DE-DIFF-008
+ * type:     RB
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=NoInput | out=DeStoreProjection | does_not=own_db_truth
+ */
 export function useDeStore(): DeState {
   return useSyncExternalStore(deStore.subscribe, deStore.getSnapshot);
 }
 
 /** 细粒度 Diff 选择器订阅：避免无关文档的 diff 变更触发 AG 组件重渲。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-DE-DE-DIFF-009
+ * type:     RB
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=SelectorAndEquality | out=SelectedDeState | does_not=own_db_truth
+ */
 export function useDeStoreSelector<T>(
   selector: (state: DeState) => T,
   isEqual: (a: T, b: T) => boolean = Object.is,

@@ -26,3 +26,139 @@ codes: UTIL-DE-DE-DIFF-002
 已采取动作: 保留纯工具标注；重叠语义归 BR-DE-DATA-003 的调用方。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DE-DE-DIFF-003
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: summarizeDiffTextForAgent 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-004
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: summarizeDiffPairForAgent 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-005
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: projectSupersededDiffLinks 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-006
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: collectCreatedBlockIdsForAwareness 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-007
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: collectAffectedTargetsForAwareness 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-008
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: projectAgentDiffAwareness 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-009
+文件: src/diffCore/awareness.ts
+分类: VALID_EMPTY
+原因: buildPendingDiffTargetIndex 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-010
+文件: src/store/deStore.ts
+分类: VALID_EMPTY
+原因: mapRustDiffState 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-011
+文件: src/store/deStore.ts
+分类: VALID_EMPTY
+原因: mapWsApplyState 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-012
+文件: src/store/deStore.ts
+分类: VALID_EMPTY
+原因: parseSupersededByDiffId 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-013
+文件: src/store/deStore.ts
+分类: VALID_EMPTY
+原因: canRetryDiffError 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-014
+文件: src/store/deStore.ts
+分类: VALID_EMPTY
+原因: toGreenReview 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-015
+文件: src/diffCore/types.ts
+分类: VALID_EMPTY
+原因: collectRichBlockAnchorIds 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-016
+文件: src/diffCore/types.ts
+分类: VALID_EMPTY
+原因: deriveDiffAnchor 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-017
+文件: src/diffCore/types.ts
+分类: VALID_EMPTY
+原因: hasLocatableAnchor 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-018
+文件: src/diffCore/udeSummary.ts
+分类: VALID_EMPTY
+原因: summarizeUdeBatch 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DE-DE-DIFF-019
+文件: src/components/de/DiffCard.tsx
+分类: VALID_EMPTY
+原因: readableDiffContent 为纯映射/投影/摘要（返回新值或只读输入，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
+需要人类介入: 否
+已解决: 否

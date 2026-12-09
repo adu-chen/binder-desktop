@@ -381,6 +381,14 @@ function summarizeSingleUdeOp(rawOp: unknown): UdeOpSummaryItem {
  * 将 `ude_batch` 载荷聚合为人类与 Agent 均可直接消费的结构化变更摘要（DIFF-P1-14 / 契约三 §2）。
  * 彻底解决纯样式、页眉页脚、页面设置等修改时 `beforeSummary === afterSummary` 不可辨识的问题。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-018
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=UdeBatchPayload | out=UdeBatchSummary | does_not=own_decision
+ */
 export function summarizeUdeBatch(payload: UdeBatchDiffPayload): UdeBatchSummary {
   const ops = Array.isArray(payload.operations) ? payload.operations : [];
   const totalOps = ops.length;

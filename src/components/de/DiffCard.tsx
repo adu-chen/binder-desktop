@@ -109,6 +109,14 @@ function extractReadablePmJson(text: string): string | null {
  * 将包含 ProseMirror JSON、HTML 结构标签或内部块 ID 前缀（`b_*:` / `new_block_<uuid>:` / `new_1:`）的 diff 快照
  * 转换为纯文本内容，避免在审阅卡中展示结构代码或内部 UUID。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-019
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffContentRaw | out=ReadableDiffContent | does_not=own_decision
+ */
 export function readableDiffContent(text: string): string {
   if (!text) return text;
   const pmText = extractReadablePmJson(text);

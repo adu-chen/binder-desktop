@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:57:24.353Z -->
+<!-- 最后生成时间：2026-12-09T18:59:02.303Z -->
 
 ### 模块编码表
 
@@ -1421,9 +1421,17 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001 term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008 | src/components/de/DiffCard.tsx | 379 | - |
+| UTIL-DE-DE-DIFF-019 | UTIL | [] | src/components/de/DiffCard.tsx | 113 | - |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001 term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008 | src/components/de/DiffCard.tsx | 387 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001 | src/components/ed/Editor.tsx | 3572 | ED-EDIT, ED-DECOR |
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | BR-DE-DATA-001, BR-AG-DATA-008 term_ref: TERM-DE-001, TERM-DE-003, TERM-AG-020 | src/diffCore/awareness.ts | 8 | AG-TURN |
+| UTIL-DE-DE-DIFF-003 | UTIL | [] | src/diffCore/awareness.ts | 81 | - |
+| UTIL-DE-DE-DIFF-004 | UTIL | [] | src/diffCore/awareness.ts | 108 | - |
+| UTIL-DE-DE-DIFF-005 | UTIL | [] | src/diffCore/awareness.ts | 138 | - |
+| UTIL-DE-DE-DIFF-006 | UTIL | [] | src/diffCore/awareness.ts | 172 | - |
+| UTIL-DE-DE-DIFF-007 | UTIL | [] | src/diffCore/awareness.ts | 211 | - |
+| UTIL-DE-DE-DIFF-008 | UTIL | [] | src/diffCore/awareness.ts | 249 | - |
+| UTIL-DE-DE-DIFF-009 | UTIL | [] | src/diffCore/awareness.ts | 306 | - |
 | BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023 | API | BR-DE-DATA-001, BR-DE-DATA-003, BR-DE-STATE-001, BR-SYS-STATE-008 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/coordinator.ts | 6 | ED-EDIT |
 | UTIL-DE-DE-DIFF-001 | UTIL | [] | src/diffCore/coordinator.ts | 34 | - |
 | UTIL-DE-DE-DIFF-002 | UTIL | [] | src/diffCore/coordinator.ts | 53 | - |
@@ -1434,7 +1442,11 @@
 | BR-DE-DATA-005-QUERY-DE-DE-DIFF-005 | QUERY | BR-DE-DATA-005 | src/diffCore/hostRegistry.ts | 54 | - |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/navigator.ts | 14 | ED-EDIT |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/types.ts | 5 | - |
+| UTIL-DE-DE-DIFF-015 | UTIL | [] | src/diffCore/types.ts | 113 | - |
+| UTIL-DE-DE-DIFF-016 | UTIL | [] | src/diffCore/types.ts | 172 | - |
+| UTIL-DE-DE-DIFF-017 | UTIL | [] | src/diffCore/types.ts | 222 | - |
 | BR-DE-DATA-002-API-DE-DE-DIFF-025, BR-AG-DATA-008-API-DE-DE-DIFF-025 | API | BR-DE-DATA-002, BR-AG-DATA-008 term_ref: TERM-DE-003, TERM-DE-004, TERM-AG-020 | src/diffCore/udeSummary.ts | 4 | AG-TURN |
+| UTIL-DE-DE-DIFF-018 | UTIL | [] | src/diffCore/udeSummary.ts | 385 | - |
 | BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008 | EFFECT | BR-SYS-STATE-008 | src/services/deService.ts | 338 | ED-EDIT |
 | BR-SYS-STATE-008-API-DE-DE-DIFF-305 | API | BR-SYS-STATE-008 | src/services/deService.ts | 369 | - |
 | BR-DE-DATA-003-EFFECT-DE-DE-DIFF-308 | EFFECT | BR-DE-DATA-003 | src/services/deService.ts | 389 | - |
@@ -1449,8 +1461,15 @@
 | BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 815 | - |
 | BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 829 | - |
 | BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 845 | - |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-005 | src/store/deStore.ts | 290 | ED-EDIT |
-| BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/store/deStore.ts | 388 | - |
+| UTIL-DE-DE-DIFF-010 | UTIL | [] | src/store/deStore.ts | 62 | - |
+| UTIL-DE-DE-DIFF-011 | UTIL | [] | src/store/deStore.ts | 97 | - |
+| UTIL-DE-DE-DIFF-012 | UTIL | [] | src/store/deStore.ts | 153 | - |
+| UTIL-DE-DE-DIFF-013 | UTIL | [] | src/store/deStore.ts | 182 | - |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-005 | src/store/deStore.ts | 322 | ED-EDIT |
+| UTIL-DE-DE-DIFF-014 | UTIL | [] | src/store/deStore.ts | 404 | - |
+| BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/store/deStore.ts | 428 | - |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-008 | RB | BR-DE-DATA-001 | src/store/deStore.ts | 621 | - |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-009 | RB | BR-DE-DATA-001 | src/store/deStore.ts | 634 | - |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-006 | RB | BR-DE-DATA-001 term_ref: TERM-DE-005 | src-tauri/src/ag/block_ops.rs | 918 | - |
 | BR-DE-STATE-002-GUARD-DE-DE-DIFF-001 | GUARD | BR-DE-STATE-002 | src-tauri/src/de/expiry.rs | 34 | - |
 | BR-DE-DATA-003-GUARD-DE-DE-DIFF-003 | GUARD | BR-DE-DATA-003 | src-tauri/src/de/expiry.rs | 62 | - |
@@ -4107,7 +4126,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 379 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx | 3572 |
 | BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 222 |
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | DE-DIFF, AG-TURN | src/diffCore/awareness.ts | 8 |
@@ -4115,7 +4134,9 @@
 | BR-DE-DATA-001-API-DE-DE-DIFF-021, BR-DE-STATE-001-API-DE-DE-DIFF-021 | API | DE-DIFF | src/diffCore/hostRegistry.ts | 7 |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | DE-DIFF, ED-EDIT | src/diffCore/navigator.ts | 14 |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | DE-DIFF | src/diffCore/types.ts | 5 |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 290 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 322 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-008 | RB | DE-DIFF | src/store/deStore.ts | 621 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-009 | RB | DE-DIFF | src/store/deStore.ts | 634 |
 | BR-DE-DATA-002-DATA-AG-AG-TOOL-060, BR-DE-DATA-001-DATA-AG-AG-TOOL-060 | DATA | AG-TOOL, DE-DIFF | src-tauri/src/ag/edit_projection.rs | 12 |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-017, BR-AG-DATA-003-EFFECT-AG-AG-TOOL-017, BR-DE-DATA-001-EFFECT-AG-AG-TOOL-017, BR-DE-DATA-002-EFFECT-AG-AG-TOOL-017 | EFFECT | AG-TOOL, DE-DIFF, ED-EDIT | src-tauri/src/ag/edit_runtime.rs | 72 |
 | BR-DE-DATA-001-GUARD-DE-DE-DIFF-005 | GUARD | DE-DIFF | src-tauri/src/de/generate.rs | 87 |
@@ -4145,7 +4166,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 379 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
 | BR-DE-DATA-002-API-DE-DE-DIFF-025, BR-AG-DATA-008-API-DE-DE-DIFF-025 | API | DE-DIFF, AG-TURN | src/diffCore/udeSummary.ts | 4 |
 | BR-DE-DATA-002-EFFECT-DE-DE-DIFF-304 | EFFECT | DE-DIFF | src/services/deService.ts | 606 |
 | BR-DE-DATA-002-DATA-AG-AG-TOOL-060, BR-DE-DATA-001-DATA-AG-AG-TOOL-060 | DATA | AG-TOOL, DE-DIFF | src-tauri/src/ag/edit_projection.rs | 12 |
@@ -4220,15 +4241,15 @@
 | BR-DE-DATA-001-API-DE-DE-DIFF-021, BR-DE-STATE-001-API-DE-DE-DIFF-021 | API | DE-DIFF | src/diffCore/hostRegistry.ts | 7 |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | DE-DIFF, ED-EDIT | src/diffCore/navigator.ts | 14 |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | DE-DIFF | src/diffCore/types.ts | 5 |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 290 |
-| BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | DE-DIFF | src/store/deStore.ts | 388 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 322 |
+| BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | DE-DIFF | src/store/deStore.ts | 428 |
 | BR-DE-DATA-001-API-DE-DE-DIFF-030, BR-DE-STATE-001-API-DE-DE-DIFF-030 | API | DE-DIFF | src-tauri/src/de/routes.rs | 193 |
 
 #### BR-DE-STATE-001 term_ref: TERM-DE-003
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 379 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
 
 #### BR-DE-STATE-002
 
@@ -6459,7 +6480,7 @@
 | BR-DE-DATA-001-API-DE-DE-DIFF-021, BR-DE-STATE-001-API-DE-DE-DIFF-021 | API | DE-DIFF | src/diffCore/hostRegistry.ts | 7 |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | DE-DIFF, ED-EDIT | src/diffCore/navigator.ts | 14 |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | DE-DIFF | src/diffCore/types.ts | 5 |
-| BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | DE-DIFF | src/store/deStore.ts | 388 |
+| BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | DE-DIFF | src/store/deStore.ts | 428 |
 | BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
 
 #### TERM-DE-004
@@ -6473,8 +6494,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 379 |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 290 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 322 |
 | BR-DE-DATA-001-IO-DE-DE-DIFF-006, BR-DE-DATA-002-IO-DE-DE-DIFF-006 | IO | DE-DIFF | src-tauri/src/de/store.rs | 74 |
 
 #### TERM-DOC-002
@@ -6555,7 +6576,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 379 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
 | BR-AG-DATA-001-EFFECT-AG-AG-TURN-005 | EFFECT | AG-TURN | src/services/agContextCollector.ts | 662 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 982 |
 | BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009 | EFFECT | DE-DIFF | src/services/deService.ts | 583 |
@@ -6799,6 +6820,23 @@
 | UTIL-AG-AG-TURN-028 | src/store/modelStore.ts | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-001 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-002 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-003 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-004 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-005 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-006 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-007 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-008 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-009 | src/diffCore/awareness.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-010 | src/store/deStore.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-011 | src/store/deStore.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-012 | src/store/deStore.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-013 | src/store/deStore.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-014 | src/store/deStore.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-015 | src/diffCore/types.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-016 | src/diffCore/types.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-017 | src/diffCore/types.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-018 | src/diffCore/udeSummary.ts | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-019 | src/components/de/DiffCard.tsx | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-002 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-003 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |

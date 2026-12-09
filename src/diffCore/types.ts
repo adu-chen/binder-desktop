@@ -109,6 +109,14 @@ function pushUnique(target: string[], value: string | null | undefined): void {
 }
 
 /** 从 DiffView 提取所有按优先级排列的 rich_block 候选 blockId（主锚优先，其后为各载荷受影响块）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-015
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=RichBlockNodes | out=BlockAnchorIdList | does_not=own_decision
+ */
 export function collectRichBlockAnchorIds(diff: Pick<
   DiffView,
   "blockId" | "udeBatchPayload" | "imageAffectedBlockIds" | "blockOpsPayload" | "styleOpsPayload"
@@ -160,6 +168,14 @@ export function collectRichBlockAnchorIds(diff: Pick<
 }
 
 /** 从 DiffView 派生标准 DiffAnchor（优先使用显式 diff.anchor，向后兼容 v1 字段）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-016
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffPayload | out=DiffAnchor | does_not=own_decision
+ */
 export function deriveDiffAnchor(diff: DiffView): DiffAnchor {
   if (diff.anchor) return diff.anchor;
 
@@ -202,6 +218,14 @@ export function deriveDiffAnchor(diff: DiffView): DiffAnchor {
 }
 
 /** 判断 DiffView 是否具备可交互定位的锚点（非文档级锚点，或显式声明了 document_scope 锚点且有 relPath）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-017
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffAnchor | out=LocatableAnchorBoolean | does_not=own_decision
+ */
 export function hasLocatableAnchor(diff: DiffView): boolean {
   const anchor = deriveDiffAnchor(diff);
   if (anchor.kind !== "document_scope") return true;
