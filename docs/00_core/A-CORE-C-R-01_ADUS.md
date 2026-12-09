@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:50:29.963Z -->
+<!-- 最后生成时间：2026-12-09T17:52:10.287Z -->
 
 ### 模块编码表
 
@@ -131,7 +131,7 @@
 | REQ-AG-025 | 内置离线地图引擎与跨格式地图资产 | AG | active | 在活跃 AgentTurn 中提供统一的地图渲染能力（`visual.render_map`）：以后端 Rust 渲染器（`resvg`，离线、零网络）把高层地图规格（视口/区域、分级设色 `values`+色阶+断点、气泡、路线箭头、标签、图例、比例尺/指北针、主题色、输出尺寸）渲染为 SVG 与 2x PNG 资产并写入工作区受控资产目录；同一资产可经 DOCX（`object.insert_visual kind="geoMap"`）、PPTX（`slide_ops` 图片/地图对象）与 HTML（媒体嵌入）三种落点插入。世界/区域底图使用离线 Natural Earth 110m/50m/10m 并按视口懒加载；中国省级等行政边界只接受带合规元数据的授权底图（来源/审图号/生效日期），缺失时 fail-closed 拒绝出图，绝不以示意边界冒充合规地图——**首版因无自服务合规路径（编辑标准地图需送审）不交付中国专题图，仅保留适配槽位**。渲染过程不访问网络、不读取工作区文档正文，资产写入受工作区边界约束。 | docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md |
 | REQ-AST-001 | 记忆条目本地存储与生命周期 | AST | active | 记忆条目在本地、workspace 隔离地保存，支持用户创建、查看来源、编辑、启停、撤销/删除完整生命周期；重启可恢复。它是用户管理的项目资产，不是会话/编辑事实或外部文件内容的自动副本 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
 | REQ-AST-002 | Agent 写入的用户控制（显式请求） | AST | active | Agent 仅在用户明确要求“记住/以后/这个项目都…”时，经 `ast.save_preference` 以 S1 可逆局部动作写入；不做后台静默抽取、不扫描会话或文档自动生成；写入条目对用户可见、可编辑、可停用、可撤销 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
-| REQ-AST-003 | 记忆注入消费（默认自动 + 显式引用） | AST | active | 每回合自动注入当前 workspace 的 active+enabled 项目记忆与本机全局用户级 preference/style（用户级在前 ≤100 tok、项目级 ≤150 tok，总计 ≤250 tok，DATA-ONLY）；空集不注入；用户仍可显式引用单条记忆作为补充；不按语义相关性检索 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
+| REQ-AST-003 | 记忆注入消费（默认自动 + 显式引用） | AST | active | 每回合自动注入当前 workspace 的 active+enabled 项目记忆、本机全局用户级 preference/style 与当前会话级记忆（顺序 user→workspace→session；当前用户级 ≤100、项目级人类 ≤150、项目级 auto ≤100，总 ≤350 tok，DATA-ONLY）；空集不注入；用户仍可显式引用单条记忆作为补充；不按语义相关性检索 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
 | REQ-AST-004 | 离线与不上云 | AST | active | 记忆数据全部本地存储、离线可读可管理；不因注入、备份或任何功能将记忆内容上行云端 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
 | REQ-AST-005 | 本机全局用户级写作偏好 | AST | active | 用户可创建、编辑、启停、删除本机全局写作偏好，仅允许 preference/style；条目无 workspace_id，对所有 workspace 生效；不得写入项目事实、会话内容或外部资料；删除即全局停止注入且不可复活 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
 | REQ-AST-006 | 会话级临时记忆与确定性分级 | AST | active | 会话级记忆以 workspace_id+session_id 双键隔离，仅当前会话注入；Fork 继承 active+enabled 并生成新 smem_ ID，删除会话级联清理，单会话 active 上限 50；写入前由确定性守卫收敛：auto+user 拒绝、user 非 preference/style 降级 workspace、临时/测试信号强制 session、非法 scope 默认 session；跨层迁移单事务完成且旧条目撤销终态 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
@@ -1709,6 +1709,13 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-320 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-013 | src/components/ed/MultiPageSpreadView.tsx | 2 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | BR-ED-DATA-003 | src/components/ed/MultiPageSpreadView.tsx | 18 | - |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003 | src/components/ed/NotesEditorPanel.tsx | 43 | - |
+| UTIL-ED-ED-EDIT-266 | UTIL | [] | src/components/ed/OutlinePanel.tsx | 25 | - |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-457 | EFFECT | BR-ED-DATA-004 | src/components/ed/OutlinePanel.tsx | 78 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-425 | QUERY | BR-ED-DATA-003 | src/components/ed/OutlinePanel.tsx | 106 | - |
+| UTIL-ED-ED-EDIT-267 | UTIL | [] | src/components/ed/OutlinePanel.tsx | 185 | - |
+| UTIL-ED-ED-EDIT-268 | UTIL | [] | src/components/ed/OutlinePanel.tsx | 218 | - |
+| BR-ED-DATA-004-QUERY-ED-ED-EDIT-426 | QUERY | BR-ED-DATA-004 | src/components/ed/OutlinePanel.tsx | 240 | - |
+| BR-ED-DATA-004-RB-ED-ED-EDIT-358 | RB | BR-ED-DATA-004 | src/components/ed/OutlinePanel.tsx | 282 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | BR-ED-DATA-003 | src/components/ed/PasteOptionsChip.tsx | 39 | - |
 | BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 41 | - |
 | UTIL-ED-ED-EDIT-078 | UTIL | [] | src/components/ed/PlainTextEditor.tsx | 58 | - |
@@ -2059,9 +2066,16 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | BR-ED-DATA-010 | src/htmlUde/vault.ts | 9 | - |
 | UTIL-ED-ED-EDIT-077 | UTIL | [] | src/htmlUde/vault.ts | 26 | - |
 | UTIL-ED-ED-EDIT-092 | UTIL | [] | src/htmlUde/vault.ts | 49 | - |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/pptxEngine/v2SessionStore.ts | 31 | - |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 60 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-344 | API | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 88 | - |
+| UTIL-ED-ED-EDIT-264 | UTIL | [] | src/pptxEngine/v2SessionStore.ts | 20 | - |
+| UTIL-ED-ED-EDIT-265 | UTIL | [] | src/pptxEngine/v2SessionStore.ts | 32 | - |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/pptxEngine/v2SessionStore.ts | 47 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 76 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-344 | API | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 104 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-454 | EFFECT | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 132 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-455 | EFFECT | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 146 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-423 | QUERY | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 162 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-424 | QUERY | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 179 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-456 | EFFECT | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 194 | - |
 | UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 286 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 356 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 375 | - |
@@ -2257,9 +2271,17 @@
 | UTIL-ED-ED-EDIT-151 | UTIL | [] | src/store/edViewPrefsStore.ts | 153 | - |
 | UTIL-ED-ED-EDIT-152 | UTIL | [] | src/store/edViewPrefsStore.ts | 179 | - |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120 | IO | BR-ED-DATA-012 | src/store/edViewPrefsStore.ts | 385 | - |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-007 | src/xlsxEngine/v2SessionStore.ts | 46 | - |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 75 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-345 | API | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 90 | - |
+| UTIL-ED-ED-EDIT-262 | UTIL | [] | src/xlsxEngine/v2SessionStore.ts | 42 | - |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-007 | src/xlsxEngine/v2SessionStore.ts | 54 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 83 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-345 | API | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 98 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-451 | EFFECT | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 125 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-359 | API | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 149 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-452 | EFFECT | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 177 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-453 | EFFECT | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 191 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-421 | QUERY | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 207 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-422 | QUERY | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 224 | - |
+| UTIL-ED-ED-EDIT-263 | UTIL | [] | src/xlsxEngine/v2SessionStore.ts | 237 | - |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-009 | QUERY | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004 | src-tauri/src/ag/blocks.rs | 1218 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-345 | QUERY | BR-ED-DATA-011 | src-tauri/src/ed/xlsx_session/base_read.rs | 24 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-346 | QUERY | BR-ED-DATA-011 | src-tauri/src/ed/xlsx_session/base_read.rs | 50 | - |
@@ -3680,9 +3702,9 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | ED-EDIT | src/docxEngine/styleRegistry.ts | 148 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 119 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | ED-EDIT | src/docxUde/linter.ts | 7 |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 31 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 47 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 1046 |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 46 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 54 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 41 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 82 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 105 |
@@ -3919,6 +3941,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | ED-EDIT | src/components/ed/ImageMoveControls.tsx | 47 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | ED-EDIT | src/components/ed/MultiPageSpreadView.tsx | 18 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | ED-EDIT | src/components/ed/NotesEditorPanel.tsx | 43 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-425 | QUERY | ED-EDIT | src/components/ed/OutlinePanel.tsx | 106 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | ED-EDIT | src/components/ed/PasteOptionsChip.tsx | 39 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-313, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-313 | EFFECT | ED-EDIT, DE-DIFF | src/components/ed/ReviewDocks.tsx | 11 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
@@ -4006,13 +4029,13 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-122, BR-ED-DATA-003-RB-ED-ED-EDIT-122 | RB | ED-EDIT | src/components/ed/PptxEditor.tsx | 196 |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 31 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 47 |
 
 #### BR-ED-DATA-003 term_ref: TERM-DOC-007
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 46 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 54 |
 
 #### BR-ED-DATA-003 term_ref: TERM-ED-002
 
@@ -4073,6 +4096,9 @@
 | --- | --- | --- | --- | --- |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-415 | QUERY | ED-EDIT | src/components/ed/Editor.tsx | 939 |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-416 | QUERY | ED-EDIT | src/components/ed/Editor.tsx | 1005 |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-457 | EFFECT | ED-EDIT | src/components/ed/OutlinePanel.tsx | 78 |
+| BR-ED-DATA-004-QUERY-ED-ED-EDIT-426 | QUERY | ED-EDIT | src/components/ed/OutlinePanel.tsx | 240 |
+| BR-ED-DATA-004-RB-ED-ED-EDIT-358 | RB | ED-EDIT | src/components/ed/OutlinePanel.tsx | 282 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/blockAnchors.ts | 2 |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-381 | QUERY | ED-EDIT | src/services/edLocate.ts | 451 |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-389 | QUERY | ED-EDIT | src/services/edLocate.ts | 483 |
@@ -4266,8 +4292,13 @@
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-437 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 551 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-439 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 631 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-440 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 646 |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 60 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-344 | API | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 88 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 76 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-344 | API | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 104 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-454 | EFFECT | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 132 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-455 | EFFECT | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 146 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-423 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 162 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-424 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 179 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-456 | EFFECT | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 194 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-347 | API | ED-EDIT | src/services/edService.ts | 284 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-348 | API | ED-EDIT | src/services/edService.ts | 310 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-349 | API | ED-EDIT | src/services/edService.ts | 324 |
@@ -4304,8 +4335,14 @@
 | BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | ED-EDIT | src/services/xlsxService.ts | 775 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | ED-EDIT | src/services/xlsxService.ts | 787 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | ED-EDIT | src/services/xlsxService.ts | 803 |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 75 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-345 | API | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 90 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 83 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-345 | API | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 98 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-451 | EFFECT | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 125 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-359 | API | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 149 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-452 | EFFECT | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 177 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-453 | EFFECT | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 191 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-421 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 207 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-422 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 224 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-345 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/base_read.rs | 24 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-346 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/base_read.rs | 50 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-302 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/data_ops.rs | 15 |
@@ -6366,6 +6403,13 @@
 | UTIL-ED-ED-EDIT-259 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-260 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-261 | src/components/ed/EditorToolbar.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-262 | src/xlsxEngine/v2SessionStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-263 | src/xlsxEngine/v2SessionStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-264 | src/pptxEngine/v2SessionStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-265 | src/pptxEngine/v2SessionStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-266 | src/components/ed/OutlinePanel.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-267 | src/components/ed/OutlinePanel.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-268 | src/components/ed/OutlinePanel.tsx | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

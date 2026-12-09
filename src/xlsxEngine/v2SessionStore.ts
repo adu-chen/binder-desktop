@@ -38,6 +38,14 @@ export interface XlsxV2SessionEntry {
 
 const sessions = new Map<string, XlsxV2SessionEntry>();
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-262
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PartPathAndCellRef | out=CellOverrideKey | does_not=own_decision
+ */
 export function xlsxCellOverrideKey(partPath: string, cellRef: string): string {
   return `${partPath}::${cellRef.toUpperCase()}`;
 }
@@ -113,6 +121,14 @@ export function syncXlsxRustSession(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-451
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathPartAndCellValue | out=CellOverrideUpdated | effect=memory | does_not=own_db_truth
+ */
 export function updateXlsxCellOverride(
   relPath: string,
   partPath: string,
@@ -129,6 +145,14 @@ export function updateXlsxCellOverride(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-359
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndSavedBytes | out=CommittedXlsxSession | does_not=own_decision
+ */
 export function commitXlsxV2SavedBytes(
   relPath: string,
   nextBytes: Uint8Array,
@@ -149,12 +173,28 @@ export function commitXlsxV2SavedBytes(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-452
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=ClearedXlsxSession | effect=memory | does_not=own_db_truth
+ */
 export function clearXlsxV2Session(relPath: string): void {
   if (sessions.delete(relPath)) {
     notifyExternalSessionChange();
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-453
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=AllXlsxSessionsCleared | effect=memory | does_not=own_db_truth
+ */
 export function clearAllXlsxV2Sessions(): void {
   if (sessions.size > 0) {
     sessions.clear();
@@ -163,6 +203,14 @@ export function clearAllXlsxV2Sessions(): void {
 }
 
 /** 列出全部处于脏态（dirty=true）的 BXlsx 会话路径（供 edSessionAdapter / saveAll / 脏态守卫复用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-421
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=DirtyXlsxPathList | does_not=own_decision
+ */
 export function listDirtyXlsxV2Paths(): string[] {
   const out: string[] = [];
   for (const [relPath, entry] of sessions.entries()) {
@@ -172,11 +220,27 @@ export function listDirtyXlsxV2Paths(): string[] {
 }
 
 /** 列出全部已缓存的 BXlsx 会话路径（含干净会话，供目录删除等前缀清理使用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-422
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=XlsxSessionPathList | does_not=own_decision
+ */
 export function listXlsxV2SessionPaths(): string[] {
   return Array.from(sessions.keys());
 }
 
 /** 读取单元格当前有效输入文本（优先内存覆写，其次原公式 `=…`，再次单元格值）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-263
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetCellAndOverrides | out=EffectiveCellInput | does_not=own_decision
+ */
 export function getEffectiveCellInput(
   sheet: XlsxSheet,
   cellRef: string,

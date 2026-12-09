@@ -16,10 +16,26 @@ export interface PptxV2SessionEntry {
 
 const sessions = new Map<string, PptxV2SessionEntry>();
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-264
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlidePathAndElementId | out=TextOverrideKey | does_not=own_decision
+ */
 export function pptxTextOverrideKey(slidePath: string, elementId: string): string {
   return `${slidePath}::${elementId}`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-265
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TextElement | out=PlainTextContent | does_not=own_decision
+ */
 export function extractTextElementPlainText(el: TextElement): string {
   if (!el.text?.paragraphs?.length) return "";
   return el.text.paragraphs
@@ -112,12 +128,28 @@ export function commitPptxV2SavedBytes(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-454
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPath | out=ClearedPptxSession | effect=memory | does_not=own_db_truth
+ */
 export function clearPptxV2Session(relPath: string): void {
   if (sessions.delete(relPath)) {
     notifyExternalSessionChange();
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-455
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=AllPptxSessionsCleared | effect=memory | does_not=own_db_truth
+ */
 export function clearAllPptxV2Sessions(): void {
   if (sessions.size > 0) {
     sessions.clear();
@@ -126,6 +158,14 @@ export function clearAllPptxV2Sessions(): void {
 }
 
 /** 列出全部处于脏态（dirty=true）的 BPptx 会话路径（供 edSessionAdapter / saveAll / 脏态守卫复用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-423
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=DirtyPptxPathList | does_not=own_decision
+ */
 export function listDirtyPptxV2Paths(): string[] {
   const out: string[] = [];
   for (const [relPath, entry] of sessions.entries()) {
@@ -135,12 +175,28 @@ export function listDirtyPptxV2Paths(): string[] {
 }
 
 /** 列出全部已缓存的 BPptx 会话路径（含干净会话，供目录删除等前缀清理使用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-424
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=PptxSessionPathList | does_not=own_decision
+ */
 export function listPptxV2SessionPaths(): string[] {
   return Array.from(sessions.keys());
 }
 
 /**
  * 将内存中的文本覆写投影到渲染用 `Slide` 副本（DisplayState 实时预览，不修改原 `Slide` 实例）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-456
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=SlideAndTextOverrides | out=SlideWithAppliedOverrides | effect=memory | does_not=own_db_truth
  */
 export function applyPptxTextOverridesToSlide(
   slide: Slide,

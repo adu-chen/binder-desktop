@@ -21,6 +21,14 @@ import { FlowMinimap } from "./FlowMinimap";
  * - Markdown / HTML（流式文档）：缩览（连续微缩长卷 Minimap）+ 大纲
  * - 纯文本 / 图片 / 音视频 / PDF / 无文档：隐藏缩览与大纲，只保留「项目」
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-266
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ActivePath | out=SidebarCapabilities | does_not=own_decision
+ */
 export function resolveSidebarCapabilities(activePath: string | null): {
   showPages: boolean;
   showOutline: boolean;
@@ -66,6 +74,14 @@ const PAGE_REFRESH_DEBOUNCE_MS = 180;
  */
 
 /** 按 blockId 跳转到块（含嵌套在 blockquote/列表内的标题）；块不存在时静默不动。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-457
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=BlockIdAndTargetEditor | out=JumpedBoolean | effect=memory | does_not=own_db_truth
+ */
 export function jumpToBlock(blockId: string, targetEditor?: Editor | null): boolean {
   const ed = targetEditor ?? getActiveEditor();
   if (!ed) return false;
@@ -86,6 +102,14 @@ export function jumpToBlock(blockId: string, targetEditor?: Editor | null): bool
 }
 
 /** 从活动编辑器的分页计划中提取每页真实页幅、真实页码、起始/结束位置与结构化摘要。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-425
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ActiveEditorOrNull | out=PageThumbnailList | does_not=own_decision
+ */
 export function extractPageThumbnails(editor: Editor | null): PageThumbnailItem[] {
   if (!editor?.state?.doc) return [];
   const doc = editor.state.doc;
@@ -157,6 +181,14 @@ export function extractPageThumbnails(editor: Editor | null): PageThumbnailItem[
 }
 
 /** 浅等比较页面缩略图列表，避免无变更触发重渲染。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-267
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageThumbnailList | out=ThumbnailsEqualBoolean | does_not=own_decision
+ */
 export function samePageThumbnails(a: PageThumbnailItem[], b: PageThumbnailItem[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -182,6 +214,14 @@ export function samePageThumbnails(a: PageThumbnailItem[], b: PageThumbnailItem[
 }
 
 /** 根据文档选区位置定位当前物理页码（1-based）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-268
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageThumbnailsAndSelectionPos | out=ActivePageNumber | does_not=own_decision
+ */
 export function findActivePageNumber(pages: PageThumbnailItem[], selectionPos: number): number {
   if (!pages.length) return 1;
   let active = pages[0].pageNumber;
@@ -196,6 +236,14 @@ export function findActivePageNumber(pages: PageThumbnailItem[], selectionPos: n
 }
 
 /** 根据编辑器当前光标位置定位所属标题 blockId。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-426
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=EditorAndOutlineItems | out=ActiveHeadingIdOrNull | does_not=own_decision
+ */
 export function findActiveHeadingId(editor: Editor | null, items: OutlineItem[]): string | null {
   if (!editor?.state?.doc || !items.length) return null;
   const selPos = editor.state.selection.from;
@@ -230,6 +278,14 @@ function jumpToPagePos(pos: number, pageNumber: number): void {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-RB-ED-ED-EDIT-358
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=OutlinePanelProps | out=OutlinePanelSurface | does_not=own_decision
+ */
 export function OutlinePanel({
   headerTabs,
   view = "outline",

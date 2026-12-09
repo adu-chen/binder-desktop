@@ -1898,3 +1898,59 @@ codes: UTIL-ED-ED-EDIT-261
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-262
+文件: src/xlsxEngine/v2SessionStore.ts
+分类: VALID_EMPTY
+原因: xlsxCellOverrideKey 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-263
+文件: src/xlsxEngine/v2SessionStore.ts
+分类: VALID_EMPTY
+原因: getEffectiveCellInput 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-264
+文件: src/pptxEngine/v2SessionStore.ts
+分类: VALID_EMPTY
+原因: pptxTextOverrideKey 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-265
+文件: src/pptxEngine/v2SessionStore.ts
+分类: VALID_EMPTY
+原因: extractTextElementPlainText 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-266
+文件: src/components/ed/OutlinePanel.tsx
+分类: VALID_EMPTY
+原因: resolveSidebarCapabilities 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-267
+文件: src/components/ed/OutlinePanel.tsx
+分类: VALID_EMPTY
+原因: samePageThumbnails 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-268
+文件: src/components/ed/OutlinePanel.tsx
+分类: VALID_EMPTY
+原因: findActivePageNumber 为纯键/文本/缩略图计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
