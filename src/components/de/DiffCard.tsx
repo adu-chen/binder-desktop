@@ -20,6 +20,8 @@ import {
   type LocateOutcome,
 } from "../../diffCore";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { useAgentWindowMode } from "../ag/AgentSessionContext";
+import { dispatchFloatAction } from "../../services/agentFloatBridge";
 
 /**
  * DiffCard（DiffCard / TERM-DE-003 · 参考稿 §6.1）· PI-FE-07。
@@ -383,7 +385,10 @@ function blockOperationDetails(diff: DiffView): Array<{
  * boundary: in=PendingDiffWithValidatedProposalBatchAndBeforeAfterSnapshots | out=StructuredSeparatelyAdjudicableDiffCardOrReadOnlyBatchFailure | effect=none | does_not=inferMissingBatchIdentityOrEnableAdjudicationBeforeCompleteCohort
  */
 export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
+  const isFloating = useAgentWindowMode() === "floating";
   const { diffId, title, before, after, state } = diff;
+  const doAcceptDiff = () => (isFloating ? dispatchFloatAction({ type: "acceptDiff", diffId }) : acceptDiff(diffId));
+  const doRejectDiff = () => (isFloating ? dispatchFloatAction({ type: "rejectDiff", diffId }) : rejectDiff(diffId));
   const supersededById = diff.supersededByDiffId ?? parseSupersededByDiffId(diff.terminalReason);
   // DIFF-P3-01：细粒度 store 订阅，仅订阅当前卡片所属批次校验态与后继覆盖卡是否存在，消除列表级联重渲染。
   const { batchCohort, hasSupersedingCard } = useDeStoreSelector(
@@ -523,6 +528,16 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
   };
 
   const onLocate = () => {
+    if (isFloating) {
+      setLocateFeedback(null);
+      void dispatchFloatAction<LocateOutcome>({ type: "locateDiff", diffId })
+        .then(applyLocateOutcome)
+        .catch((error) => {
+          console.error("[de-diff] float locateDiff failed", diff.diffId, error);
+          setLocateFeedback({ text: "目标块已不可定位，建议重新生成", tone: "warn" });
+        });
+      return;
+    }
     const syncOutcome = tryLocateDiffSync(diff);
     if (syncOutcome) {
       applyLocateOutcome(syncOutcome);
@@ -545,8 +560,8 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
   };
   const ctxMenuItems: ContextMenuDef[] | null = ctxMenu && state === "pending" && !readonly && !previewQueued && !acting
     ? [
-        { type: "item", id: "accept", label: "接受", onSelect: () => runCardAction(() => acceptDiff(diffId)) },
-        { type: "item", id: "reject", label: "拒绝", onSelect: () => runCardAction(() => rejectDiff(diffId)) },
+        { type: "item", id: "accept", label: "接受", onSelect: () => runCardAction(doAcceptDiff) },
+        { type: "item", id: "reject", label: "拒绝", onSelect: () => runCardAction(doRejectDiff) },
       ]
     : null;
 
@@ -655,17 +670,17 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
                   className="diffcard-accept"
                   disabled={previewQueued || acting}
                   title={previewQueued ? "等待编辑器完成预览后才能接受" : undefined}
-                  onClick={() => runCardAction(() => acceptDiff(diffId))}
+                  onClick={() => runCardAction(doAcceptDiff)}
                 >
                   {previewQueued ? "预览准备中…" : "接受 ⏎"}
                 </button>
-                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>拒绝 ⌫</button>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(doRejectDiff)}>拒绝 ⌫</button>
               </>
             )}
             {state === "conflict" && !readonly && (
               <>
                 <button className="diffcard-accept" disabled>接受 ⏎</button>
-                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>拒绝 ⌫</button>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(doRejectDiff)}>拒绝 ⌫</button>
               </>
             )}
             {state === "expired" && !readonly && (
@@ -686,24 +701,43 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
                         const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
                         const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
                         if (selectSessionTurnState(agStore.getSnapshot(), diff.sessionId).turnBusy) return;
-                        await startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
-                          targetSessionId: diff.sessionId,
-                        });
+                        const prompt = `请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`;
+                        if (isFloating && diff.sessionId) {
+                          await dispatchFloatAction({
+                            type: "startTurn",
+                            sessionId: diff.sessionId,
+                            prompt,
+                            opts: { targetSessionId: diff.sessionId },
+                          });
+                        } else {
+                          await startTurn(prompt, {
+                            targetSessionId: diff.sessionId,
+                          });
+                        }
                       });
                     }}
                   >
                     重新生成
                   </button>
                 )}
-                <button className="ghost" disabled={acting} onClick={() => deStore.dismissExpired(diffId)}>关闭</button>
+                <button
+                  className="ghost"
+                  disabled={acting}
+                  onClick={() => {
+                    if (isFloating) void dispatchFloatAction({ type: "dismissExpiredDiff", diffId });
+                    else deStore.dismissExpired(diffId);
+                  }}
+                >
+                  关闭
+                </button>
               </>
             )}
             {state === "error" && !readonly && (
               <>
                 {canRetryError
-                  ? <button disabled={acting} onClick={() => runCardAction(() => acceptDiff(diffId))}>重试 ↻</button>
+                  ? <button disabled={acting} onClick={() => runCardAction(doAcceptDiff)}>重试 ↻</button>
                   : <span className="diffcard-status diffcard-status-error">需重新生成修改建议</span>}
-                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(doRejectDiff)}>
                   {canRetryError ? "拒绝" : "关闭"}
                 </button>
               </>

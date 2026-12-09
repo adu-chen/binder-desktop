@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { resolveDecisionAndContinue, type DecisionResolutionAnswer } from "../../services/agService";
-import { activeSession, agStore, shallowEqual, useAgStoreSelector, type PendingDecisionView, type TurnCurrentAction } from "../../store/agStore";
+import { agStore, shallowEqual, useAgStoreSelector, type PendingDecisionView, type TurnCurrentAction } from "../../store/agStore";
 import { parseQuestionPayload, QuestionDecisionCard } from "./QuestionDecisionCard";
+import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
+import { dispatchFloatAction } from "../../services/agentFloatBridge";
 
 /**
  * DecisionBar（TERM-AG-017 · AG-1.0-DECISION-CARD-01）。
@@ -30,9 +32,13 @@ const OPERATION_LABEL: Record<string, string> = {
 };
 
 export function DecisionBar() {
-  const decision = useAgStoreSelector((s) => s.pendingDecisions[activeSession(s).id] ?? null);
+  const boundSessionId = useBoundSessionIdOverride();
+  const { decision, resolvedSessionId } = useAgStoreSelector((s) => {
+    const sid = selectBoundSession(s, boundSessionId).id;
+    return { decision: s.pendingDecisions[sid] ?? null, resolvedSessionId: sid };
+  }, shallowEqual);
   if (!decision) return null;
-  const sessionId = decision.sessionId ?? activeSession(agStore.getSnapshot()).id;
+  const sessionId = decision.sessionId ?? resolvedSessionId;
   return <DecisionRequestControls key={JSON.stringify([sessionId, decision.turnId, decision.requestId])} decision={decision} sessionId={sessionId} />;
 }
 
@@ -46,6 +52,7 @@ export function DecisionBar() {
  * boundary: in=DecisionRequestAndOriginSession | out=IdentityScopedSubmissionFeedbackAndReceiptMessages | does_not=clearSuccessorDecisionOrRetargetReceiptToActiveSession | consumer=BR-SYS-STATE-007,BR-AG-UI-001
  */
 function DecisionRequestControls({ decision, sessionId }: { decision: PendingDecisionView; sessionId: string }) {
+  const isFloating = useAgentWindowMode() === "floating";
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -116,31 +123,44 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
       action: "deciding",
       label: isWorkspaceOperation && outcome === "confirm" ? "正在核验并执行资源操作" : "正在提交你的决定",
     };
-    agStore.setCurrentAction(action);
+    if (!isFloating) agStore.setCurrentAction(action);
     try {
-      const resolution = await resolveDecisionAndContinue(decision.requestId, outcome, answer);
-      const receipt = resolution.workspaceOperationReceipt;
-      if (receipt && receipt.final_status !== "completed" && receipt.final_status !== "awaiting_content") {
-        const failed = receipt.item_receipts.filter((item) => item.status === "failed");
-        const compensated = receipt.compensation_receipts.filter((item) => item.status === "compensated");
-        appendOperationMessage(
-          `资源操作未完整完成：${receipt.final_status}。已补偿 ${compensated.length} 项，失败 ${failed.length} 项。${failed.map((item) => `${item.item_id}${item.error_message ? `：${item.error_message}` : ""}`).join("；")}`,
-          true,
-        );
+      const resolution = isFloating
+        ? await dispatchFloatAction<Awaited<ReturnType<typeof resolveDecisionAndContinue>>>({
+            type: "resolveDecision",
+            sessionId,
+            requestId: decision.requestId,
+            outcome,
+            answer,
+          })
+        : await resolveDecisionAndContinue(decision.requestId, outcome, answer);
+      if (!isFloating) {
+        const receipt = resolution?.workspaceOperationReceipt;
+        if (receipt && receipt.final_status !== "completed" && receipt.final_status !== "awaiting_content") {
+          const failed = receipt.item_receipts.filter((item) => item.status === "failed");
+          const compensated = receipt.compensation_receipts.filter((item) => item.status === "compensated");
+          appendOperationMessage(
+            `资源操作未完整完成：${receipt.final_status}。已补偿 ${compensated.length} 项，失败 ${failed.length} 项。${failed.map((item) => `${item.item_id}${item.error_message ? `：${item.error_message}` : ""}`).join("；")}`,
+            true,
+          );
+        }
+        agStore.clearPendingDecision(decision);
       }
-      agStore.clearPendingDecision(decision);
     } catch (cause) {
       const value = cause as { code?: string; message?: string; decisionResolved?: boolean };
       setError(value?.message ? `[${value.code ?? "?"}] ${value.message}` : String(cause));
       if (
-        value.decisionResolved === true
-        || (
-          isWorkspaceOperation
-          && [
-            "WS_OPERATION_BASELINE_DRIFT",
-            "WS_OPERATION_DIRTY_TARGET",
-            "WS_OPERATION_TERMINAL",
-          ].includes(value.code ?? "")
+        !isFloating
+        && (
+          value.decisionResolved === true
+          || (
+            isWorkspaceOperation
+            && [
+              "WS_OPERATION_BASELINE_DRIFT",
+              "WS_OPERATION_DIRTY_TARGET",
+              "WS_OPERATION_TERMINAL",
+            ].includes(value.code ?? "")
+          )
         )
       ) {
         appendOperationMessage(
@@ -150,7 +170,7 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
         agStore.clearPendingDecision(decision);
       }
     } finally {
-      agStore.clearCurrentAction(action);
+      if (!isFloating) agStore.clearCurrentAction(action);
       submitting.current = false;
       setBusy(false);
     }

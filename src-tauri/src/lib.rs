@@ -199,6 +199,12 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.book_save");
     reg.register("ws.discard_unsaved_sessions");
     reg.register("sys.inspect_close");
+    reg.register("sys.detach_agent_window");
+    reg.register("sys.move_agent_window");
+    reg.register("sys.focus_agent_window");
+    reg.register("sys.close_agent_window");
+    reg.register("sys.finish_agent_float_drag");
+    reg.register("sys.close_all_agent_windows");
     reg.register("ws.create_doc");
     reg.register("ws.create_folder");
     reg.register("ws.rename_doc");
@@ -299,6 +305,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ed.persist_open_tabs");
     reg.register("ed.list_open_tabs");
     reg.register("ag.capture_screen");
+    reg.register("ag.copy_image_to_clipboard");
     reg.register("ag.list_blocks");
     reg.register("ag.list_sessions");
     reg.register("ag.save_session");
@@ -393,6 +400,9 @@ fn dispatch(
             "ag.capture_screen" => {
                 crate::ag::screen_capture::route_capture_screen(&request, &state, &app)
             }
+            "ag.copy_image_to_clipboard" => {
+                crate::ag::screen_capture::route_copy_image_to_clipboard(&request)
+            }
             "ws.open_workspace" => route_open_workspace(&request, &state),
             "ws.list_workspaces" => route_list_workspaces(&state),
             "ws.switch_workspace" => route_switch_workspace(&request, &state),
@@ -402,6 +412,12 @@ fn dispatch(
             "ws.search" => route_search(&request, &state),
             "ws.discard_unsaved_sessions" => route_discard_unsaved_sessions(&state),
             "sys.inspect_close" => route_inspect_close(&state),
+            "sys.detach_agent_window" => ipc::agent_float::route_detach_agent_window(&request, &app),
+            "sys.move_agent_window" => ipc::agent_float::route_move_agent_window(&request, &app),
+            "sys.focus_agent_window" => ipc::agent_float::route_focus_agent_window(&request, &app),
+            "sys.close_agent_window" => ipc::agent_float::route_close_agent_window(&request, &app),
+            "sys.finish_agent_float_drag" => ipc::agent_float::route_finish_agent_float_drag(&request, &app),
+            "sys.close_all_agent_windows" => ipc::agent_float::route_close_all_agent_windows(&app),
             "ws.create_doc" => route_create_doc(&request, &state),
             "ws.create_folder" => route_create_folder(&request, &state),
             "ws.rename_doc" => route_rename_doc(&request, &state),
@@ -581,6 +597,9 @@ fn dispatch(
             app.try_state::<ipc::offscreen_renderer::OffscreenRendererHub>()
         {
             offscreen_hub.invalidate_for_workspace_switch(&app, "workspace_changed");
+        }
+        if let Some(float_hub) = app.try_state::<ipc::agent_float::AgentFloatHub>() {
+            float_hub.close_all(&app);
         }
         if let Ok(conn) = state.db.lock() {
             let _ = db::checkpoint_and_optimize(&conn);
@@ -788,17 +807,18 @@ pub(crate) fn is_webview_navigation_allowed(
     is_dev: bool,
 ) -> bool {
     let is_main = window_label == "main";
+    let is_agent_float = ipc::agent_float::is_agent_float_window(window_label);
     let is_offscreen = window_label == ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL;
-    if !is_main && !is_offscreen {
+    if !is_main && !is_agent_float && !is_offscreen {
         return false;
     }
     match url.scheme() {
         "tauri" => url.host_str() == Some("localhost"),
-        "binder-preview" | "asset" => is_main && url.host_str() == Some("localhost"),
+        "binder-preview" | "asset" => (is_main || is_agent_float) && url.host_str() == Some("localhost"),
         "about" => matches!(url.path(), "blank" | "srcdoc"),
         "blob" => true,
         "http" | "https" => {
-            let allowed_local_host = if is_main {
+            let allowed_local_host = if is_main || is_agent_float {
                 matches!(
                     url.host_str(),
                     Some("tauri.localhost" | "asset.localhost" | "binder-preview.localhost")
@@ -817,10 +837,27 @@ pub fn run() {
         .manage(ComponentSessions::default())
         .manage(ipc::ui_bridge::UiBridgeHub::default())
         .manage(ipc::offscreen_renderer::OffscreenRendererHub::default())
+        .manage(ipc::agent_float::AgentFloatHub::default())
         .manage(action_engine::ActionRegistryHub::default())
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Moved(_) => {
+                if ipc::agent_float::is_agent_float_window(window.label()) {
+                    if let Some(hub) = window
+                        .app_handle()
+                        .try_state::<ipc::agent_float::AgentFloatHub>()
+                    {
+                        hub.handle_window_moved(window.app_handle(), window.label());
+                    }
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
                 if window.label() == "main" {
+                    if let Some(hub) = window
+                        .app_handle()
+                        .try_state::<ipc::agent_float::AgentFloatHub>()
+                    {
+                        hub.close_all(window.app_handle());
+                    }
                     if let Some(hub) = window
                         .app_handle()
                         .try_state::<ipc::offscreen_renderer::OffscreenRendererHub>()
@@ -840,8 +877,16 @@ pub fn run() {
                     {
                         hub.mark_closed();
                     }
+                } else if ipc::agent_float::is_agent_float_window(window.label()) {
+                    if let Some(hub) = window
+                        .app_handle()
+                        .try_state::<ipc::agent_float::AgentFloatHub>()
+                    {
+                        hub.handle_window_destroyed(window.app_handle(), window.label());
+                    }
                 }
             }
+            _ => {}
         })
         .register_uri_scheme_protocol(COMPONENT_SCHEME, serve_component)
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
@@ -857,7 +902,13 @@ pub fn run() {
         .on_menu_event(|app, event| {
             #[cfg(target_os = "macos")]
             if event.id() == MENU_EDIT_SELECT_ALL_ID {
-                if let Some(win) = app.get_webview_window("main") {
+                let focused = app
+                    .webview_windows()
+                    .into_values()
+                    .find(|win| win.is_focused().unwrap_or(false));
+                if let Some(win) = focused {
+                    let _ = win.emit("sys:menu-select-all", ());
+                } else if let Some(win) = app.get_webview_window("main") {
                     let _ = win.emit("sys:menu-select-all", ());
                 } else {
                     let _ = app.emit("sys:menu-select-all", ());
@@ -873,11 +924,8 @@ pub fn run() {
                 None
             };
             if let Some(preference) = theme_preference {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.emit("sys:theme-preference", preference);
-                } else {
-                    let _ = app.emit("sys:theme-preference", preference);
-                }
+                // 广播到主窗口与所有独立悬浮窗口，保持外观一致。
+                let _ = app.emit("sys:theme-preference", preference);
             }
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);

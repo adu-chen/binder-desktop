@@ -34,6 +34,15 @@ forbidden: 流程, 工作流程, pipeline, 写作流程图
 多步写作流程的可复用编排定义：步骤序列（每步=模板/指令 + 执行通道 AG/CBT + 可选人类确认点）；
 执行经 SM-TPL-01 编排，步骤失败暂停不跳步（REQ-TPL-003）。
 
+<!-- TERM
+term_id: TERM-TPL-003
+chains: TPL-FLOW
+zh: 效率库
+en: EfficiencyLibrary
+forbidden: 模板库
+-->
+面向用户的 TPL 模块统一命名与左侧工作台导航入口（收纳写作模板与写作工作流，底层模块代号保持 TPL、命令保持 `tpl.*`）。
+
 ## §1 文档定位
 
 ```
@@ -150,3 +159,4 @@ status: mapped
 |------|------|---------|
 | 2026-06-11 | v1.0 | 初版（TPL G2）：人类决策落规则——workspace 级隔离 + 原子实例化（BR-TPL-DATA-001）；工作流表达模型（步骤/通道/人类确认点，顺序基线，解除 TPL-01）与执行规则（不跳步/确认点强制/无悬挂，BR-TPL-STATE-001）；状态机评估结论=建机（解除 TPL-02，SM-TPL-01 归 M-S）；注册链路 TPL-FLOW、术语 Template/WritingWorkflow；REQ_MAP（REQ-TPL-001~004） |
 | 2026-07-04 | v1.1 | 上游约束文件名指针更新（A-AG-*/A-DE-* 文件更名为 代理*/DiffEdit*，2026-07-04 人类确认；文档编号不变，无语义变更） |
+| 2026-12-09 | v1.2 | 注册术语 TERM-TPL-003（效率库 / EfficiencyLibrary，禁用「模板库」），统一用户侧模块命名与左侧导航入口（底层保持 TPL / tpl.*） |

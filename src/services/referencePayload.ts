@@ -353,13 +353,22 @@ export function makeMemoryReference(entryId: string, title: string, content: str
  * 经 requestReferenceInsert 注入 Composer 输入区（Composer 挂载时 registerReferenceInsertHandler）。
  */
 let referenceInsertHandler: ((payload: ReferencePayload) => void) | null = null;
+let referenceInsertFallback: ((payload: ReferencePayload) => void) | null = null;
 
-export function registerReferenceInsertHandler(handler: (payload: ReferencePayload) => void): void {
+export function registerReferenceInsertHandler(handler: ((payload: ReferencePayload) => void) | null): void {
   referenceInsertHandler = handler;
 }
 
+export function registerReferenceInsertFallback(handler: ((payload: ReferencePayload) => void) | null): void {
+  referenceInsertFallback = handler;
+}
+
 export function requestReferenceInsert(payload: ReferencePayload): void {
-  referenceInsertHandler?.(payload);
+  if (referenceInsertHandler) {
+    referenceInsertHandler(payload);
+  } else {
+    referenceInsertFallback?.(payload);
+  }
 }
 
 export function makeSelectionReference(ref: {

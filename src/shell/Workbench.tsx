@@ -22,6 +22,7 @@ import { resolveEditorHostKind } from "../components/ed/editorHostRegistry";
 import { isExternalSessionDirty } from "../services/edSessionAdapter";
 import { OutlinePanel, resolveSidebarCapabilities } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
+import { AgentSessionsPanel } from "../components/ag/AgentSessionsPanel";
 import { SettingsModal } from "../components/settings/SettingsModal";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
 import { startUiAgentBridge, stopUiAgentBridge } from "../services/uiAgentBridge";
@@ -31,6 +32,9 @@ import { startUserInteractionLock, stopUserInteractionLock } from "../services/u
 import { registerWorkbenchSnapshotProvider } from "../services/uiSnapshot";
 import { UiSpotlightOverlay } from "../components/shell/UiSpotlightOverlay";
 import { WorkspaceSaveAll } from "../components/shell/WorkspaceSaveAll";
+import { useAgStoreSelector } from "../store/agStore";
+import { startAgentFloatHost } from "../services/agentFloatBridge";
+import { initReferenceDragBridge } from "../services/referenceDrag";
 
 /**
  * 主工作台（A-SYS-C-T-02 §3/§4 界面分区与全局布局）。有活动 workspace 后的主界面。
@@ -58,7 +62,10 @@ export function Workbench() {
   const [sideVisible, setSideVisible] = useState(true);
   const [editorVisible, setEditorVisible] = useState(true);
   const [agentVisible, setAgentVisible] = useState(true);
+  const [dockPreviewActive, setDockPreviewActive] = useState(false);
   const [selectedTreeItem, setSelectedTreeItem] = useState<{ relPath: string; isDir: boolean } | null>(null);
+  const dockedSessionId = useAgStoreSelector((s) => s.dockedSessionId);
+  const prevDockedSessionIdRef = useRef<string | null>(dockedSessionId);
   // 三栏宽度（可拖动自适应，视图态）：side/chat 像素宽由 CSS 变量驱动，center 取剩余 1fr。
   const { sideW, chatW } = useLayoutStore();
   const { tabs, activeTabId } = useTabsStore();
@@ -109,6 +116,20 @@ export function Workbench() {
       setSettingsOpen(true);
     });
   }, []);
+
+  // 停靠会话拖出悬浮后自动收起右侧停靠槽；吸附回停靠或从列表新开停靠会话时自动展开。
+  useEffect(() => {
+    const prev = prevDockedSessionIdRef.current;
+    if (prev && !dockedSessionId) {
+      setAgentVisible(false);
+      if (!sideVisible && !editorVisible) {
+        setSideVisible(true);
+      }
+    } else if (!prev && dockedSessionId) {
+      setAgentVisible(true);
+    }
+    prevDockedSessionIdRef.current = dockedSessionId;
+  }, [dockedSessionId]);
   // 面板重挂键：workspace 变更即重挂 FileTree/Editor/AgentPanel，载入新项目内容。
   const wsKey = activeWorkspace?.workspaceId ?? "none";
   // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）与前端 UI 代理桥接（SYS-UI-BRIDGE）。
@@ -131,14 +152,20 @@ export function Workbench() {
       const aliasMap: Record<string, RailPanelId> = {
         ws: "files",
         files: "files",
+        ag: "agent",
+        agent: "agent",
         pages: "pages",
         outline: "outline",
         ast: "memory",
         memory: "memory",
         kb: "knowledge",
         knowledge: "knowledge",
-        tpl: "templates",
-        templates: "templates",
+        eff: "efficiency",
+        efficiency: "efficiency",
+        tpl: "efficiency",
+        templates: "efficiency",
+        ext: "extensions",
+        extensions: "extensions",
         timeline: "timeline",
       };
       const resolved = aliasMap[raw];
@@ -270,6 +297,12 @@ export function Workbench() {
     startUserInteractionLock();
     void startSmListeners();
     void startUiAgentBridge();
+    const stopFloatHost = startAgentFloatHost({
+      onRedocked: () => setAgentVisible(true),
+      onDockPreview: (active) => setDockPreviewActive(active),
+      onEnsureDockedVisible: () => setAgentVisible(true),
+    });
+    const stopRefDragBridge = initReferenceDragBridge();
     // SYS-ACCT-0-TLS-REAUTH-01：工作台启动即向后端拉取脱敏登录态投影，离线/本地编辑不受阻断。
     void acctStore.refreshAuthStatus();
     return () => {
@@ -280,6 +313,8 @@ export function Workbench() {
       registerUiCommandHandler("ui.editor.scrollTo", null);
       registerUiCommandHandler("ui.view.switchMode", null);
       registerWorkbenchSnapshotProvider(null);
+      stopRefDragBridge();
+      stopFloatHost();
       stopUserInteractionLock();
       stopUiAgentBridge();
       stopSmListeners();
@@ -431,12 +466,28 @@ export function Workbench() {
         <aside
           id="workbench-side"
           aria-hidden={!sideVisible}
-          className={"side" + (activePanel === "files" ? " side-files" : activePanel === "timeline" ? " side-timeline" : "")}
+          className={
+            "side" +
+            (activePanel === "files"
+              ? " side-files"
+              : activePanel === "agent"
+                ? " side-agent"
+                : activePanel === "timeline"
+                  ? " side-timeline"
+                  : "")
+          }
           style={sideVisible ? undefined : { ...hidePane, width: "var(--side-w)" }}
         >
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
             <FileTree key={wsKey} headerTabs={sidePanelTabs} onSelectPath={setSelectedTreeItem} />
+          ) : activePanel === "agent" ? (
+            <AgentSessionsPanel
+              key={wsKey}
+              onSessionActivated={() => {
+                if (!agentVisible) setAgentVisible(true);
+              }}
+            />
           ) : activePanel === "pages" ? (
             <OutlinePanel headerTabs={sidePanelTabs} view="pages" />
           ) : activePanel === "outline" ? (
@@ -446,15 +497,21 @@ export function Workbench() {
           ) : activePanel === "memory" ? (
             // 记忆库（BR-SYS-DATA-007 / TERM-AST-002）：显式选择条目注入输入区。
             <MemoryPanel key={wsKey} />
-          ) : activePanel === "knowledge" || activePanel === "templates" ? (
+          ) : activePanel === "knowledge" || activePanel === "efficiency" || activePanel === "extensions" ? (
             // 未启用模块的空态：不暴露内部 panel id / 脚手架占位。
             <div className="side-empty">
-              <span className="side-empty-mark label">{activePanel === "knowledge" ? "KN" : "TM"}</span>
-              <h2>{activePanel === "knowledge" ? "知识库" : "模板库"}</h2>
+              <span className="side-empty-mark label">
+                {activePanel === "knowledge" ? "KN" : activePanel === "efficiency" ? "EF" : "EX"}
+              </span>
+              <h2>
+                {activePanel === "knowledge" ? "知识库" : activePanel === "efficiency" ? "效率库" : "拓展"}
+              </h2>
               <p>
                 {activePanel === "knowledge"
                   ? "知识条目尚未启用。当前版本可在工作区的文件树中管理资料与引用。"
-                  : "文档模板尚未启用。当前可从工作区新建空白文档开始写作。"}
+                  : activePanel === "efficiency"
+                    ? "模板与工作流尚未启用。当前可从工作区新建空白文档开始写作。"
+                    : "拓展能力尚未启用。后续将支持在此安装与管理工作台插件及扩展工具。"}
               </p>
             </div>
           ) : null}
@@ -621,7 +678,13 @@ export function Workbench() {
         />}
         <aside id="workbench-agent" data-ui-target="workbench-agent" className="chat" aria-hidden={!agentVisible}
           style={agentVisible ? undefined : { ...hidePane, width: "var(--chat-w)" }}>
-          <AgentPanel key={wsKey} />
+          <AgentPanel
+            key={wsKey}
+            onOpenSessionsPanel={() => {
+              setActivePanel("agent");
+              setSideVisible(true);
+            }}
+          />
         </aside>
       </div>
 
@@ -638,6 +701,11 @@ export function Workbench() {
               ×
             </button>
           </div>
+        </div>
+      )}
+      {dockPreviewActive && (
+        <div className="ag-dock-preview-overlay" aria-hidden="true">
+          <div className="ag-dock-preview-pill">松开以停靠至右侧</div>
         </div>
       )}
       {settingsOpen && <SettingsModal initialTab={settingsTab} onClose={() => setSettingsOpen(false)} />}

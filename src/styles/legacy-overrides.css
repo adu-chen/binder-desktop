@@ -60,16 +60,13 @@ html[data-theme="dark"] .wsmenu-pop,
 html[data-theme="dark"] .cbar-pop,
 html[data-theme="dark"] .ctx-menu,
 html[data-theme="dark"] .close-dialog,
-html[data-theme="dark"] .settings-modal,
-html[data-theme="dark"] .agtabs-history {
+html[data-theme="dark"] .settings-modal {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(231, 234, 227, 0.05);
 }
 
 /* 深色主题 · 浅墨 rgba / 浅色浮层的高危规则覆盖（Phase 1A）：
    这些规则原本使用 rgba(43,48,43,α) 或浅色遮罩，在墨夜下会“隐身/发灰”。 */
-html[data-theme="dark"] .rail-ws-mode:hover {
-  background: var(--bg-overlay);
-}
+
 html[data-theme="dark"] .rail-pane-toggles.is-open {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 0 0 0.5px var(--rule);
 }

@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "../ui/focusTrap";
-import { activeSession, shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
+import { shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
+import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
+import { dispatchFloatAction } from "../../services/agentFloatBridge";
 import { useDeStoreSelector, type DiffView } from "../../store/deStore";
 import {
   longTextMeta,
@@ -47,6 +49,8 @@ type MessageRenderFlags = {
  * 人类消息靠右、AI 消息靠左（需求2，CSS .msg-user 对齐控制）。
  */
 export function MessageList() {
+  const boundSessionId = useBoundSessionIdOverride();
+  const isFloating = useAgentWindowMode() === "floating";
   const {
     sessionId,
     messages,
@@ -57,7 +61,7 @@ export function MessageList() {
     pendingDecision,
     currentAction,
   } = useAgStoreSelector((s) => {
-    const current = activeSession(s);
+    const current = selectBoundSession(s, boundSessionId);
     return {
       sessionId: current.id,
       messages: current.messages,
@@ -105,6 +109,15 @@ export function MessageList() {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
   }, []);
 
+  const runSessionTurn = async (prompt: string, opts: Parameters<typeof startTurn>[1]) => {
+    const merged = { ...(opts ?? {}), targetSessionId: session.id };
+    if (isFloating) {
+      await dispatchFloatAction({ type: "startTurn", sessionId: session.id, prompt, opts: merged });
+    } else {
+      await startTurn(prompt, merged);
+    }
+  };
+
   const regenerateMessage = async (assistantMsg: ChatMessage, userMsg: ChatMessage) => {
     const key = `${session.id}:${assistantMsg.id}`;
     if (retryingRef.current || sending) return;
@@ -112,7 +125,7 @@ export function MessageList() {
     setRetrying(key);
     setConfirmRegenId(null);
     try {
-      await startTurn(userMsg.content, {
+      await runSessionTurn(userMsg.content, {
         displayParts: userMsg.parts,
         references: referencesFromParts(userMsg.parts),
         ...(userMsg.attachments?.length ? { attachments: userMsg.attachments } : {}),
@@ -144,7 +157,12 @@ export function MessageList() {
     const key=`${session.id}:${message.id}`;
     setResumingSavedGroup(true);
     try {
-      const feedback=await continueSavedResourceGroup(message.awaitingResourceSave.requestId);
+      const feedback = isFloating
+        ? await dispatchFloatAction<string>({
+            type: "continueSavedResourceGroup",
+            requestId: message.awaitingResourceSave.requestId,
+          })
+        : await continueSavedResourceGroup(message.awaitingResourceSave.requestId);
       setEffectFeedback(previous=>({...previous,[key]:feedback}));
     } catch(error) {
       const failure=error as {message?:string};
@@ -154,7 +172,9 @@ export function MessageList() {
   const acknowledgeAndRetry = async (message: typeof messages[number]) => {
     const key = `${session.id}:${message.id}`;
     try {
-      const n = await acknowledgeEffects();
+      const n = isFloating
+        ? await dispatchFloatAction<number>({ type: "acknowledgeEffects" })
+        : await acknowledgeEffects();
       setRetryFeedback((previous) => ({ ...previous, [key]: `已解除 ${n} 项历史阻塞（未重放任何操作）。` }));
     } catch (error) {
       const failure = error as { message?: string };
@@ -174,7 +194,7 @@ export function MessageList() {
     setRetrying(key);
     setRetryFeedback((previous) => ({ ...previous, [key]: "" }));
     try {
-      await startTurn(message.content, {
+      await runSessionTurn(message.content, {
         displayParts: message.parts,
         references: referencesFromParts(message.parts),
         ...(message.attachments?.length ? { attachments: message.attachments } : {}),
@@ -234,7 +254,7 @@ export function MessageList() {
     setRetrying(key);
     setRetryFeedback((previous) => ({ ...previous, [key]: "" }));
     try {
-      await startTurn("继续上次未完成的任务，从最后一个已完成块之后继续。", {
+      await runSessionTurn("继续上次未完成的任务，从最后一个已完成块之后继续。", {
         autoContinue: true,
         internalContinuation: true,
         targetSessionId: session.id,

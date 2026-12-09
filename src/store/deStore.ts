@@ -562,6 +562,15 @@ export const deStore = {
     if (next.length !== state.diffs.length) setDiffs(next);
   },
 
+  /** 独立悬浮窗口镜像水合：接收主窗口投影的 DiffView 列表与批量状态。 */
+  hydrateFloatMirror(
+    diffs: DiffView[],
+    batchState: DeState["batchState"],
+    acceptedBackgroundPaths: string[],
+  ) {
+    setDiffs(diffs, { batchState, acceptedBackgroundPaths });
+  },
+
   /** 切换/关闭 workspace 时清空 diff（避免残留旧项目的待裁决修改）。 */
   reset() {
     setDiffs([], { batchState: "idle", batchExpiredCount: 0, acceptedBackgroundPaths: [] });

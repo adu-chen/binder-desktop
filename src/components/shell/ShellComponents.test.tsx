@@ -767,28 +767,40 @@ describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
   });
 });
 
-describe("LeftRail · 工作台父子模式（编辑 / 构建）", () => {
+describe("LeftRail · 侧栏顺序与工作区精简", () => {
   afterEach(() => {
     cleanup();
   });
 
-  it("工作台激活时在 WS 下方展开编辑与构建子模式，构建点击无变化；切换其他页签时收起", () => {
+  it("按 工作区→Agent→记忆库→知识库→效率库→拓展 顺序渲染，且不再展示编辑/构建子模式", () => {
     const onChange = vi.fn();
-    const { rerender, unmount } = render(<LeftRail active="files" onChange={onChange} />);
+    const { container, unmount } = render(<LeftRail active="files" onChange={onChange} />);
 
-    const group = screen.getByRole("group", { name: "工作台模式" });
-    expect(group).toBeTruthy();
-    const editBtn = screen.getByRole("button", { name: "编辑" });
-    const buildBtn = screen.getByRole("button", { name: "构建" });
-    expect(editBtn.getAttribute("aria-pressed")).toBe("true");
-    expect(buildBtn.getAttribute("aria-disabled")).toBe("true");
+    const primaryTargets = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button.rail-btn:not(.rail-settings)[data-ui-target^='nav-']"),
+    ).map((btn) => ({
+      target: btn.getAttribute("data-ui-target"),
+      label: btn.getAttribute("title"),
+    }));
+    expect(primaryTargets).toEqual([
+      { target: "nav-files-btn", label: "工作区" },
+      { target: "nav-agent-btn", label: "Agent" },
+      { target: "nav-memory-btn", label: "记忆库" },
+      { target: "nav-knowledge-btn", label: "知识库" },
+      { target: "nav-efficiency-btn", label: "效率库" },
+      { target: "nav-extensions-btn", label: "拓展" },
+    ]);
 
-    fireEvent.click(buildBtn);
-    expect(onChange).not.toHaveBeenCalled();
-    expect(editBtn.getAttribute("aria-pressed")).toBe("true");
-
-    rerender(<LeftRail active="memory" onChange={onChange} />);
     expect(screen.queryByRole("group", { name: "工作台模式" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "编辑" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "构建" })).toBeNull();
+
+    fireEvent.click(screen.getByTitle("Agent"));
+    expect(onChange).toHaveBeenLastCalledWith("agent");
+    fireEvent.click(screen.getByTitle("效率库"));
+    expect(onChange).toHaveBeenLastCalledWith("efficiency");
+    fireEvent.click(screen.getByTitle("拓展"));
+    expect(onChange).toHaveBeenLastCalledWith("extensions");
 
     unmount();
     // UI Phase 2 · WorkspaceRemoveDialog 双入口复用：WorkspaceMenu（LeftRail logo）打开共享 Dialog

@@ -475,6 +475,11 @@ export const modelStore = {
     if (!merged.length) return;
     setState({ ...state, models: merged });
   },
+  /** 独立悬浮 Agent 窗口状态镜像注水（不重复写 localStorage，避免双窗竞争）。 */
+  hydrateFloatMirror(mirror: ModelState) {
+    state = mirror;
+    for (const l of listeners) l();
+  },
   /** 测试辅助：恢复到默认注册表与偏好（仅测试使用）。 */
   resetForTest() {
     state = init();

@@ -402,77 +402,6 @@
 .rail-btn.active .rail-btn-num {
 color: var(--ink-3)
 }
-/* 工作台（WS）与其子模式（编辑 / 构建）的父子分组胶囊 */
-.rail-ws-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 36px;
-  margin-bottom: 2px;
-}
-.rail-ws-group > .rail-btn {
-  margin-bottom: 0;
-}
-.rail-ws-group.is-expanded {
-  background: var(--bg-overlay);
-  border: 0.5px solid var(--rule);
-  border-radius: 8px;
-  padding: 2px 2px 4px;
-  margin-bottom: 6px;
-}
-.rail-ws-group.is-expanded > .rail-btn.active {
-  width: 100%;
-  background: transparent;
-}
-.rail-ws-modes {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  width: 100%;
-  margin-top: 2px;
-  padding-top: 4px;
-  border-top: 0.5px solid var(--rule);
-}
-.rail-ws-mode {
-  width: 100%;
-  height: 22px;
-  border: 0.5px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ink-4);
-  font-family: var(--font-sans);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
-}
-.rail-ws-mode:hover {
-  color: var(--ink-2);
-  background: rgba(43, 48, 43, 0.04);
-}
-.rail-ws-mode.active {
-  color: var(--accent-text);
-  background: var(--bg-card);
-  border-color: rgba(180, 75, 45, 0.18);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(43, 48, 43, 0.06);
-}
-.rail-ws-mode.is-placeholder {
-  color: var(--ink-5);
-  opacity: 0.58;
-  cursor: default;
-}
-.rail-ws-mode.is-placeholder:hover {
-  color: var(--ink-5);
-  background: transparent;
-}
 .rail-settings {
   width: 30px;
   height: 30px;
@@ -489,6 +418,11 @@ color: var(--ink-3)
   overflow: auto;
   /* 与编辑器工具栏 .ed-rb-top 的起点/高度对齐：标题栏 34px 之下直接开始侧栏头。 */
   padding: var(--topbar-h) var(--sp-3) var(--sp-3);
+}
+.side-agent {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .side-empty {
   display: flex; flex-direction: column; align-items: flex-start;

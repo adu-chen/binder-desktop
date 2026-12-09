@@ -410,9 +410,24 @@ export interface AgSession {
   queuedPrompts?: QueuedPromptItem[];
 }
 
-interface AgState {
+export interface AgFloatMirrorSnapshot {
   sessions: AgSession[];
   activeSessionId: string;
+  dockedSessionId: string | null;
+  floatingSessionIds: string[];
+  activeTurns: Record<string, string>;
+  currentActions: Record<string, TurnCurrentAction>;
+  pendingDecisions: Record<string, PendingDecisionView>;
+  contextBudgets: Record<string, SessionContextBudget>;
+}
+
+export interface AgState {
+  sessions: AgSession[];
+  activeSessionId: string;
+  /** 右侧停靠面板当前打开的唯一会话 ID；拖出悬浮或收起后为 null。 */
+  dockedSessionId: string | null;
+  /** 当前独立悬浮打开的会话 ID 列表（可多窗并行）。 */
+  floatingSessionIds: string[];
   /**
    * 会话级活动回合（sessionId → turnId）。
    * 不同会话可并行生成；同一会话仍最多一个活动回合（后端 AG_TURN_ACTIVE 是权威守卫）。
@@ -546,6 +561,8 @@ const initial = blankSession(true);
 let state: AgState = {
   sessions: [initial],
   activeSessionId: initial.id,
+  dockedSessionId: null,
+  floatingSessionIds: [],
   activeTurns: {},
   turnEventProjection: {},
   currentActions: {},
@@ -601,6 +618,11 @@ export function activeSession(s: AgState): AgSession {
   return s.sessions.find((x) => x.id === s.activeSessionId) ?? s.sessions[0];
 }
 
+/** 窗口打开态唯一真源：右侧停靠槽（最多 1 个）或独立悬浮窗集合。 */
+export function isSessionWindowOpen(s: AgState, sessionId: string): boolean {
+  return s.dockedSessionId === sessionId || s.floatingSessionIds.includes(sessionId);
+}
+
 export const agStore = {
   subscribe(cb: () => void) {
     listeners.add(cb);
@@ -616,6 +638,8 @@ export const agStore = {
     setState({
       sessions: [fresh],
       activeSessionId: fresh.id,
+      dockedSessionId: null,
+      floatingSessionIds: [],
       activeTurns: {},
       turnEventProjection: {},
       currentActions: {},
@@ -628,6 +652,8 @@ export const agStore = {
     setState({
       sessions: [fresh],
       activeSessionId: fresh.id,
+      dockedSessionId: fresh.id,
+      floatingSessionIds: [],
       activeTurns: {},
       turnEventProjection: {},
       currentActions: {},
@@ -644,13 +670,18 @@ export const agStore = {
         return withComposerDraft(stored ? { ...s, permissionLevel: stored } : s);
       });
     const next = loaded.length ? loaded : [blankSession(true)];
+    const hasRealSession = loaded.length > 0;
     const active =
       (activeSessionId && next.some((s) => s.id === activeSessionId) && activeSessionId) ||
       next.find((s) => !s.archived)?.id ||
       next[0].id;
+    const keptFloating = state.floatingSessionIds.filter((fid) => next.some((s) => s.id === fid));
+    const docked = hasRealSession && !keptFloating.includes(active) ? active : null;
     setState({
       sessions: next,
       activeSessionId: active,
+      dockedSessionId: docked,
+      floatingSessionIds: keptFloating,
       activeTurns: {},
       turnEventProjection: {},
       currentActions: {},
@@ -662,44 +693,119 @@ export const agStore = {
     mapSession(sessionId, (s) => ({ ...s, messages, toolCalls, turnsLoaded: true }));
   },
 
-  // ── 会话（标签）操作 ──────────────────────────────────────────────
-  /** 新建会话并激活；新会话权限固定按 standard 呈现，不继承其他会话的显式选择。 */
+  /** 独立悬浮窗口镜像水合：仅用于 `mode=agent-float` 窗口接收主窗口实时投影。 */
+  hydrateFloatMirror(snapshot: AgFloatMirrorSnapshot) {
+    const localDraftById = new Map<string, AgentComposerDraft>();
+    for (const session of state.sessions) {
+      const draft = session.composerDraft;
+      if (
+        draft
+        && (draft.prompt.trim() || draft.tokens.length > 0 || (draft.attachments?.length ?? 0) > 0)
+      ) {
+        localDraftById.set(session.id, draft);
+      }
+    }
+    const mergedSessions = snapshot.sessions.map((session) => {
+      const localDraft = localDraftById.get(session.id);
+      return localDraft ? { ...session, composerDraft: localDraft } : session;
+    });
+    setState({
+      sessions: mergedSessions,
+      activeSessionId: snapshot.activeSessionId,
+      dockedSessionId: snapshot.dockedSessionId,
+      floatingSessionIds: snapshot.floatingSessionIds,
+      activeTurns: snapshot.activeTurns,
+      currentActions: snapshot.currentActions,
+      pendingDecisions: snapshot.pendingDecisions,
+      contextBudgets: snapshot.contextBudgets,
+    });
+  },
+
+  // ── 会话与窗口宿主状态操作 ────────────────────────────────────────
+  /** 新建会话并在右侧停靠槽打开；新会话权限固定按 standard 呈现，不继承其他会话的显式选择。 */
   newSession(): string {
     const s = blankSession();
     setState({
       sessions: [...state.sessions.filter((session) => !session.placeholder), s],
       activeSessionId: s.id,
+      dockedSessionId: s.id,
     });
     return s.id;
   },
-  /** 切换/重开会话（归档的自动取消归档回到标签栏）。 */
+  /** 切换/在右侧停靠槽打开会话（已悬浮的会话不重复占右侧槽，由调用方聚焦对应悬浮窗）。 */
   switchSession(id: string) {
     if (!state.sessions.some((s) => s.id === id)) return;
+    if (state.floatingSessionIds.includes(id)) {
+      setState({ activeSessionId: id });
+      return;
+    }
     setState({
       sessions: state.sessions
         .filter((s) => !s.placeholder || s.id === id)
         .map((s) => (s.id === id ? { ...s, archived: false, placeholder: undefined } : s)),
       activeSessionId: id,
+      dockedSessionId: id,
     });
   },
-  /** 关闭标签=归档（历史可重开）；关闭活动标签切换到最近的打开标签，无剩余则新建。 */
+  /** 将指定会话从右侧停靠槽脱离为独立悬浮窗口；若为当前停靠会话则清空右侧槽。 */
+  detachSessionToFloat(id: string) {
+    if (!state.sessions.some((s) => s.id === id && !s.placeholder)) return;
+    const floatingSessionIds = state.floatingSessionIds.includes(id)
+      ? state.floatingSessionIds
+      : [...state.floatingSessionIds, id];
+    const dockedSessionId = state.dockedSessionId === id ? null : state.dockedSessionId;
+    setState({
+      dockedSessionId,
+      floatingSessionIds,
+      activeSessionId: dockedSessionId ?? id,
+    });
+  },
+  /** 将悬浮窗口重新粘合回右侧停靠槽（替换原停靠会话，原停靠会话退回未打开状态）。 */
+  redockSessionFromFloat(id: string) {
+    if (!state.sessions.some((s) => s.id === id)) return;
+    const floatingSessionIds = state.floatingSessionIds.filter((fid) => fid !== id);
+    setState({
+      sessions: state.sessions
+        .filter((s) => !s.placeholder || s.id === id)
+        .map((s) => (s.id === id ? { ...s, archived: false, placeholder: undefined } : s)),
+      dockedSessionId: id,
+      floatingSessionIds,
+      activeSessionId: id,
+    });
+  },
+  /** 关闭独立悬浮窗口并同步清除其打开状态（不删除历史记录）。 */
+  closeFloatingSession(id: string) {
+    if (!state.floatingSessionIds.includes(id)) return;
+    const floatingSessionIds = state.floatingSessionIds.filter((fid) => fid !== id);
+    const activeSessionId = state.dockedSessionId ?? floatingSessionIds[0] ?? state.activeSessionId;
+    setState({ floatingSessionIds, activeSessionId });
+  },
+  /** 关闭右侧停靠槽（清空停靠打开态）。 */
+  closeDockedSession() {
+    if (state.dockedSessionId === null) return;
+    setState({ dockedSessionId: null });
+  },
+  /** 关闭标签=归档（历史可重开）；若为右侧停靠会话则同步切换或清空停靠态。 */
   closeSession(id: string) {
     const sessions = state.sessions
       .filter((s) => !s.placeholder)
       .map((s) => (s.id === id ? { ...s, archived: true } : s));
+    const floatingSessionIds = state.floatingSessionIds.filter((fid) => fid !== id);
     let activeSessionId = state.activeSessionId;
+    let dockedSessionId = state.dockedSessionId === id ? null : state.dockedSessionId;
     if (activeSessionId === id) {
-      const open = sessions.filter((s) => !s.archived);
+      const open = sessions.filter((s) => !s.archived && !floatingSessionIds.includes(s.id));
       if (open.length > 0) {
         activeSessionId = open[open.length - 1].id;
-        setState({ sessions, activeSessionId });
+        dockedSessionId = activeSessionId;
+        setState({ sessions, activeSessionId, dockedSessionId, floatingSessionIds });
       } else {
         const fresh = blankSession(true);
-        setState({ sessions: [...sessions, fresh], activeSessionId: fresh.id });
+        setState({ sessions: [...sessions, fresh], activeSessionId: fresh.id, dockedSessionId: null, floatingSessionIds });
       }
       return;
     }
-    setState({ sessions, activeSessionId });
+    setState({ sessions, activeSessionId, dockedSessionId, floatingSessionIds });
   },
   /** 删除会话=移除会话及其历史投影；用于用户确认删除已持久化会话记录。 */
   deleteSession(id: string) {
@@ -720,6 +826,7 @@ export const agStore = {
         )
       : state.turnEventProjection;
     const sessions = state.sessions.filter((s) => s.id !== id);
+    const floatingSessionIds = state.floatingSessionIds.filter((fid) => fid !== id);
     const nextActiveTurns = { ...state.activeTurns };
     delete nextActiveTurns[id];
     const nextPendingDecisions = { ...state.pendingDecisions };
@@ -731,6 +838,8 @@ export const agStore = {
       setState({
         sessions: [fresh],
         activeSessionId: fresh.id,
+        dockedSessionId: null,
+        floatingSessionIds: [],
         activeTurns: {},
         turnEventProjection: nextTurnEventProjection,
         currentActions: {},
@@ -738,13 +847,19 @@ export const agStore = {
       });
       return;
     }
+    const nextDocked =
+      state.dockedSessionId === id
+        ? (sessions.find((s) => !s.archived && !s.placeholder && !floatingSessionIds.includes(s.id))?.id ?? null)
+        : state.dockedSessionId;
     const activeSessionId =
       state.activeSessionId === id
-        ? sessions.find((s) => !s.archived)?.id ?? sessions[0].id
+        ? nextDocked ?? floatingSessionIds[0] ?? sessions[0].id
         : state.activeSessionId;
     setState({
       sessions,
       activeSessionId,
+      dockedSessionId: nextDocked,
+      floatingSessionIds,
       activeTurns: nextActiveTurns,
       turnEventProjection: nextTurnEventProjection,
       currentActions: nextCurrentActions,
@@ -835,9 +950,9 @@ export const agStore = {
     delete next[sessionId];
     setState({ currentActions: next });
   },
-  /** 设定活动会话模式（编辑/代理构建，TERM-AG-006/007）。 */
-  setMode(mode: AgMode) {
-    mapSession(state.activeSessionId, (s) => ({ ...s, mode }));
+  /** 设定指定或活动会话模式（编辑/代理构建，TERM-AG-006/007）。 */
+  setMode(mode: AgMode, sessionId?: string) {
+    mapSession(sessionId ?? state.activeSessionId, (s) => ({ ...s, mode }));
   },
   /** 设定指定会话的权限级别（TERM-AG-032；显式选择按会话记入本机偏好，运行中切换仅作用于下一回合）。 */
   setSessionPermissionLevel(sessionId: string, permissionLevel: AgentPermissionLevel) {

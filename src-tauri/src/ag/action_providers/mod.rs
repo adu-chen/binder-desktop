@@ -94,12 +94,12 @@ impl ActionProvider for FrontendUiViewProvider {
         let items: Vec<(&str, &str, &[&str], Value, Option<Value>, Option<&str>)> = vec![
             (
                 "ui.panel.switch",
-                "切换左侧工作台面板（文件/大纲/记忆/知识库/模板/时间轴）",
-                &["panel", "sidebar", "面板", "侧边栏", "时间轴", "切换面板"],
+                "切换左侧工作台面板（文件/Agent会话/大纲/记忆/知识库/效率库/拓展/时间轴）",
+                &["panel", "sidebar", "面板", "侧边栏", "会话", "效率库", "拓展", "时间轴", "切换面板"],
                 json!({
                     "type": "object",
                     "properties": {
-                        "panel": { "type": "string", "enum": ["files", "outline", "memory", "knowledge", "templates", "timeline"] }
+                        "panel": { "type": "string", "enum": ["files", "agent", "outline", "memory", "knowledge", "efficiency", "templates", "extensions", "timeline"] }
                     },
                     "required": ["panel"]
                 }),
@@ -2336,7 +2336,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                 ActionDomain::Asset,
                 ActionRuntime::BackendRust,
                 SideEffectTier::S1ReversibleLocal,
-                "将文档结构或常用内容保存为当前工作区的新写作模板（可随时在模板库查看与复用）",
+                "将文档结构或常用内容保存为当前工作区的新写作模板（可随时在效率库查看与复用）",
                 &["template", "create template", "保存模板", "新建模板", "沉淀模板"],
                 json!({
                     "type": "object",

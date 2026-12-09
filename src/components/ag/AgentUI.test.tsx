@@ -8,8 +8,9 @@ import { wsStore } from "../../store/wsStore";
 import { DOC_REF_MIME, SELECTION_REF_MIME, type SelectionRef } from "../../services/edLocate";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { LONG_TEXT_REF_THRESHOLD, REFERENCE_MIME, type ReferencePayload } from "../../services/referencePayload";
-import { deleteAgentSession, startTurn } from "../../services/agService";
+import { deleteAgentSession, startTurn, switchAgentSession } from "../../services/agService";
 import { AgentPanel } from "./AgentPanel";
+import { AgentSessionsPanel } from "./AgentSessionsPanel";
 import { toSession } from "../../services/agTurnProjector";
 import { acctStore } from "../../store/acctStore";
 import { onBinderEvent } from "../../services/binderEvents";
@@ -858,7 +859,7 @@ describe("Composer · 代理权限偏好（TERM-AG-032）", () => {
   });
 });
 
-// Migrated intact from AgentPanel.test.tsx.
+// Migrated intact from AgentPanel.test.tsx (aligned with minimal AgentPanel header + left AgentSessionsPanel).
 describe("AgentPanel migrated suite", () => {
   function dragData() {
     const values = new Map<string, string>();
@@ -884,29 +885,74 @@ describe("AgentPanel migrated suite", () => {
     cleanup();
   });
 
-  describe("AgentPanel · 会话标签引用", () => {
-    it("拖拽会话标签时写入 session ReferencePayload", () => {
-      // 初始无对话：不显示占位「新对话」标签，只显示空态；新建/历史调出后才进入会话。
+  describe("AgentPanel · 极简顶栏与空态", () => {
+    it("空态显示历史会话入口并回调左侧栏；普通会话仅显示标题与新建按钮；分支会话展示分支跳回按钮", () => {
+      const onOpenSessionsPanel = vi.fn();
       act(() => agStore.resetEmpty());
-      const emptyView = render(<AgentPanel />);
+      const emptyView = render(<AgentPanel onOpenSessionsPanel={onOpenSessionsPanel} />);
       expect(screen.getByText("还没有对话")).toBeTruthy();
       expect(screen.queryByRole("tab")).toBeNull();
       expect(screen.getByRole("textbox", { name: "Agent 输入" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "历史会话" }));
+      expect(onOpenSessionsPanel).toHaveBeenCalledTimes(1);
       emptyView.unmount();
+
       act(() => {
         agStore.reset();
         const id = agStore.newSession();
-        agStore.pushMessage(id, { id: "u1", role: "user", content: "引用这段会话" });
-        agStore.pushMessage(id, { id: "a1", role: "assistant", content: "可以" });
+        agStore.pushMessage(id, { id: "u1", role: "user", content: "普通根会话" });
       });
-
-      render(<AgentPanel />);
+      const rootView = render(<AgentPanel />);
       expect(screen.queryByText("开发验证（隔离环境）")).toBeNull();
-      const tab = screen.getByRole("tab", { selected: true });
+      expect(screen.queryByRole("tab")).toBeNull();
+      expect(screen.getByTitle("普通根会话")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "新建对话" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "分支来源" })).toBeNull();
+      rootView.unmount();
+
+      act(() => {
+        agStore.hydrateSessions(
+          [
+            {
+              id: "s-root",
+              title: "原始会话",
+              mode: "edit",
+              messages: [],
+              toolCalls: [],
+              createdAt: 1,
+              archived: false,
+              turnsLoaded: true,
+            },
+            {
+              id: "s-fork",
+              title: "原始会话 · 分支",
+              mode: "edit",
+              messages: [],
+              toolCalls: [],
+              createdAt: 2,
+              archived: false,
+              turnsLoaded: true,
+              parentSessionId: "s-root",
+            },
+          ],
+          "s-fork",
+        );
+      });
+      render(<AgentPanel />);
+      const branchBtn = screen.getByRole("button", { name: "分支来源" });
+      fireEvent.click(branchBtn);
+      expect(switchAgentSession).toHaveBeenCalledWith("s-root");
+    });
+  });
+
+  describe("AgentSessionsPanel · 左侧会话列表与管理", () => {
+    it("拖拽会话行写入 session ReferencePayload，点击切换并触发激活回调", () => {
+      const onSessionActivated = vi.fn();
+      const { container } = render(<AgentSessionsPanel onSessionActivated={onSessionActivated} />);
+      const item = container.querySelector(".agsessions-item.is-docked") as HTMLElement;
       const { values, dataTransfer } = dragData();
 
-      fireEvent.dragStart(tab, { dataTransfer });
-
+      fireEvent.dragStart(item, { dataTransfer });
       const payload = JSON.parse(values.get(REFERENCE_MIME) ?? "{}");
       expect(payload.kind).toBe("session");
       expect(payload.title).toBe("引用这段会话");
@@ -914,50 +960,32 @@ describe("AgentPanel migrated suite", () => {
         { role: "user", content: "引用这段会话" },
         { role: "assistant", content: "可以" },
       ]);
+
+      fireEvent.click(item.querySelector(".agsessions-main") as HTMLElement);
+      expect(switchAgentSession).toHaveBeenCalledWith(agStore.getSnapshot().activeSessionId);
+      expect(onSessionActivated).toHaveBeenCalledTimes(1);
     });
 
-    it("历史菜单会话行确认后删除对应代理编辑会话", async () => {
+    it("会话行确认后删除对应代理编辑会话，取消确认时不调用删除服务", async () => {
       vi.mocked(deleteAgentSession).mockResolvedValue();
 
-      render(<AgentPanel />);
-      fireEvent.click(screen.getByTitle("历史会话"));
+      render(<AgentSessionsPanel />);
       fireEvent.click(screen.getByRole("button", { name: "删除会话 引用这段会话" }));
 
       const dialog = screen.getByRole("alertdialog", { name: "确认删除会话" });
       expect(dialog.textContent).toContain("确认删除会话");
-      // 确认框紧随被操作的历史会话行，而不是固定挂在菜单底部。
-      expect(dialog.previousElementSibling?.classList.contains("agtabs-history-item")).toBe(true);
+      expect(dialog.previousElementSibling?.classList.contains("agsessions-item")).toBe(true);
       expect(dialog.previousElementSibling?.textContent).toContain("引用这段会话");
       expect(deleteAgentSession).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
-      await waitFor(() => expect(deleteAgentSession).toHaveBeenCalledTimes(1));
-      expect(deleteAgentSession).toHaveBeenCalledWith(agStore.getSnapshot().activeSessionId);
-    });
-
-    it("历史菜单删除会话取消确认时不调用删除服务", () => {
-      vi.mocked(deleteAgentSession).mockResolvedValue();
-
-      render(<AgentPanel />);
-      fireEvent.click(screen.getByTitle("历史会话"));
-      fireEvent.click(screen.getByRole("button", { name: "删除会话 引用这段会话" }));
-
-      expect(screen.getByRole("alertdialog", { name: "确认删除会话" })).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "取消" }));
       expect(screen.queryByRole("alertdialog", { name: "确认删除会话" })).toBeNull();
       expect(deleteAgentSession).not.toHaveBeenCalled();
-    });
 
-    it("历史菜单打开后点击外部区域自动关闭", async () => {
-      render(<AgentPanel />);
-      fireEvent.click(screen.getByTitle("历史会话"));
-      expect(screen.getByText("历史保存在当前工作区，点击未打开标签即可加载")).toBeTruthy();
-
-      fireEvent.mouseDown(document.body);
-
-      await waitFor(() =>
-        expect(screen.queryByText("历史保存在当前工作区，点击未打开标签即可加载")).toBeNull(),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "删除会话 引用这段会话" }));
+      fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+      await waitFor(() => expect(deleteAgentSession).toHaveBeenCalledTimes(1));
+      expect(deleteAgentSession).toHaveBeenCalledWith(agStore.getSnapshot().activeSessionId);
     });
   });
 });
@@ -2529,6 +2557,8 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     ).request.params;
     expect(firstCaptureParams.mode).toBe("region");
     expect(firstCaptureParams.hideWindow).toBe(true);
+    // 截屏确认后同时写系统剪贴板（用户可在任意应用 Cmd+V 直接粘贴）。
+    expect(firstCaptureParams.copyToClipboard).toBe(true);
 
     // 缩略图「标注」入口支持随时二次标注；完成标注后替换附件且不新增卡片。
     const annotateBtn = screen.getByLabelText("标注附件 截屏-region.png");
@@ -2571,6 +2601,17 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
       await waitFor(() => expect(screen.queryByTestId("screen-capture-annotator")).toBeNull());
       expect(screen.queryByLabelText("移除附件 截屏-region.png")).toBeNull();
       expect(screen.getByLabelText("移除附件 截屏-region-标注.png")).toBeTruthy();
+
+      // 标注版确认后必须写入系统剪贴板，且携带真实 PNG base64。
+      const clipboardCalls = vi.mocked(invoke).mock.calls.filter(([, args]) => {
+        const request = (args as { request?: { command?: string } })?.request;
+        return request?.command === "ag.copy_image_to_clipboard";
+      });
+      expect(clipboardCalls.length).toBeGreaterThanOrEqual(1);
+      const clipboardParams = (
+        clipboardCalls[0][1] as { request: { params: { pngBase64?: string } } }
+      ).request.params;
+      expect((clipboardParams.pngBase64 ?? "").length).toBeGreaterThan(0);
     } finally {
       toBlobSpy.mockRestore();
       vi.unstubAllGlobals();
@@ -3119,5 +3160,196 @@ describe("Composer · 上下文占用与会话分支（AG-SESSION-UX-FORK-01）"
     });
     expect(branch.parentSessionId).toBe(sourceSessionId);
     expect(branch.forkedFromTurnId).toBe("t-9");
+  });
+});
+
+describe("Agent 独立悬浮窗口与会话打开态对齐", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    agStore.reset();
+  });
+
+  afterEach(cleanup);
+
+  it("agStore 维护单右侧停靠槽与多悬浮并行态：脱离、切换停靠、吸附与关闭互不冲突", () => {
+    const s1 = agStore.newSession();
+    const s2 = agStore.newSession();
+    const s3 = agStore.newSession();
+    // 初始仅 s3 停靠打开
+    expect(agStore.getSnapshot().dockedSessionId).toBe(s3);
+    expect(agStore.getSnapshot().floatingSessionIds).toEqual([]);
+
+    // s3 拖出悬浮 → 右侧停靠槽清空，s3 进入悬浮集合
+    agStore.detachSessionToFloat(s3);
+    expect(agStore.getSnapshot().dockedSessionId).toBeNull();
+    expect(agStore.getSnapshot().floatingSessionIds).toEqual([s3]);
+
+    // 点击 s2 在右侧重新打开 → s3 悬浮不受影响，仅 s2 停靠
+    agStore.switchSession(s2);
+    expect(agStore.getSnapshot().dockedSessionId).toBe(s2);
+    expect(agStore.getSnapshot().floatingSessionIds).toEqual([s3]);
+
+    // s2 也拖出悬浮 → s2/s3 并行悬浮
+    agStore.detachSessionToFloat(s2);
+    expect(agStore.getSnapshot().dockedSessionId).toBeNull();
+    expect(agStore.getSnapshot().floatingSessionIds).toEqual([s3, s2]);
+
+    // s3 吸附回右侧停靠 → s3 占停靠槽，s2 保持悬浮
+    agStore.redockSessionFromFloat(s3);
+    expect(agStore.getSnapshot().dockedSessionId).toBe(s3);
+    expect(agStore.getSnapshot().floatingSessionIds).toEqual([s2]);
+
+    // 关闭悬浮窗 s2 → 清除悬浮态，但保留会话历史记录
+    agStore.closeFloatingSession(s2);
+    expect(agStore.getSnapshot().floatingSessionIds).toEqual([]);
+    expect(agStore.getSnapshot().dockedSessionId).toBe(s3);
+    expect(agStore.getSnapshot().sessions.some((s) => s.id === s2)).toBe(true);
+    expect(agStore.getSnapshot().sessions.some((s) => s.id === s1)).toBe(true);
+
+    // hydrateFloatMirror 合并主窗快照时不得冲掉悬浮窗本地未发送草稿
+    agStore.setComposerDraft(s3, {
+      doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "未发草稿" }] }] },
+      tokens: [],
+      prompt: "未发草稿",
+    });
+    const snap = agStore.getSnapshot();
+    agStore.hydrateFloatMirror({
+      sessions: snap.sessions.map((s) => ({ ...s, composerDraft: { doc: { type: "doc", content: [{ type: "paragraph" }] }, tokens: [], prompt: "" } })),
+      activeSessionId: snap.activeSessionId,
+      dockedSessionId: snap.dockedSessionId,
+      floatingSessionIds: snap.floatingSessionIds,
+      activeTurns: snap.activeTurns,
+      currentActions: snap.currentActions,
+      pendingDecisions: snap.pendingDecisions,
+      contextBudgets: snap.contextBudgets,
+    });
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === s3)?.composerDraft?.prompt).toBe("未发草稿");
+  });
+
+  it("AgentSessionsPanel 严格对齐实际窗口打开态：去掉「当前/已关闭」，仅显示「打开中/悬浮中」，未打开会话无打开徽标", () => {
+    act(() => {
+      agStore.hydrateSessions(
+        [
+          {
+            id: "s-dock",
+            title: "右侧停靠会话",
+            mode: "edit",
+            messages: [],
+            toolCalls: [],
+            createdAt: 1,
+            archived: false,
+            turnsLoaded: true,
+          },
+          {
+            id: "s-float",
+            title: "独立悬浮会话",
+            mode: "edit",
+            messages: [],
+            toolCalls: [],
+            createdAt: 2,
+            archived: false,
+            turnsLoaded: true,
+          },
+          {
+            id: "s-idle",
+            title: "未打开会话",
+            mode: "edit",
+            messages: [],
+            toolCalls: [],
+            createdAt: 3,
+            archived: true,
+            turnsLoaded: true,
+          },
+        ],
+        "s-dock",
+      );
+      agStore.detachSessionToFloat("s-float");
+    });
+
+    const { container } = render(<AgentSessionsPanel />);
+    expect(container.textContent).not.toContain("当前");
+    expect(container.textContent).not.toContain("已关闭");
+
+    const dockedRow = screen.getByText("右侧停靠会话").closest(".agsessions-item") as HTMLElement;
+    const floatRow = screen.getByText("独立悬浮会话").closest(".agsessions-item") as HTMLElement;
+    const idleRow = screen.getByText("未打开会话").closest(".agsessions-item") as HTMLElement;
+
+    expect(dockedRow.classList.contains("is-docked")).toBe(true);
+    expect(dockedRow.textContent).toContain("打开中");
+    expect(floatRow.classList.contains("is-floating")).toBe(true);
+    expect(floatRow.textContent).toContain("悬浮中");
+    expect(idleRow.classList.contains("is-docked")).toBe(false);
+    expect(idleRow.classList.contains("is-floating")).toBe(false);
+    expect(idleRow.textContent).not.toContain("打开中");
+    expect(idleRow.textContent).not.toContain("悬浮中");
+    // 未打开会话不展示关闭按钮，已打开/悬浮会话展示对应关闭按钮
+    expect(idleRow.querySelector("button[aria-label^='关闭']")).toBeNull();
+    expect(dockedRow.querySelector("button[aria-label='关闭会话 右侧停靠会话']")).toBeTruthy();
+    const floatCloseBtn = floatRow.querySelector("button[aria-label='关闭会话 独立悬浮会话']");
+    expect(floatCloseBtn).toBeTruthy();
+    expect(floatCloseBtn?.getAttribute("title")).toBe("关闭悬浮窗口");
+  });
+
+  it("AgentPanel 悬浮模式绑定显式 sessionId 不受右侧停靠切换影响，并提供关闭按钮", async () => {
+    act(() => {
+      agStore.hydrateSessions(
+        [
+          {
+            id: "s-dock",
+            title: "主窗停靠会话",
+            mode: "edit",
+            messages: [{ id: "m-dock", role: "user", content: "主窗停靠消息" }],
+            toolCalls: [],
+            createdAt: 1,
+            archived: false,
+            turnsLoaded: true,
+          },
+          {
+            id: "s-float",
+            title: "悬浮窗独立会话",
+            mode: "edit",
+            messages: [{ id: "m-float", role: "user", content: "悬浮窗专属消息" }],
+            toolCalls: [],
+            createdAt: 2,
+            archived: false,
+            turnsLoaded: true,
+          },
+        ],
+        "s-dock",
+      );
+      agStore.detachSessionToFloat("s-float");
+    });
+
+    vi.mocked(invoke).mockResolvedValueOnce({ correlation_id: "close-float-1", result: { closed: true } });
+    render(
+      <AgentPanel
+        sessionId="s-float"
+        windowMode="floating"
+      />,
+    );
+
+    expect(screen.getByTitle("悬浮窗独立会话")).toBeTruthy();
+    expect(screen.getByText("悬浮窗专属消息")).toBeTruthy();
+    expect(screen.queryByText("主窗停靠消息")).toBeNull();
+
+    const closeBtn = screen.getByRole("button", { name: "关闭悬浮窗口" });
+    fireEvent.click(closeBtn);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        "dispatch",
+        expect.objectContaining({
+          request: expect.objectContaining({
+            command: "sys.close_agent_window",
+            params: { sessionId: "s-float" },
+          }),
+        }),
+      );
+    });
+
+    // 悬浮窗尚未收到首次镜像快照（会话未水合）时仅显示同步提示，不挂载 Composer 避免绑定占位会话
+    cleanup();
+    render(<AgentPanel sessionId="s-unhydrated" windowMode="floating" />);
+    expect(screen.getByText("正在同步会话…")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Agent 输入" })).toBeNull();
   });
 });

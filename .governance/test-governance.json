@@ -379,6 +379,7 @@
       "source_globs": [
         "src/components/ag/**",
         "src/services/agService*",
+        "src/services/agentFloatBridge*",
         "src/services/agWorkspaceRuntime.ts",
         "src/services/feDevLog.ts",
         "src/store/agStore*",

@@ -5,9 +5,10 @@
  * chain:    REF-INJECT
  * rules:    BR-REF-DATA-005
  * term_ref: TERM-REF-006
- * boundary: in=BrowserFileOrWorkspaceImagePathOrScreenCaptureMode | out=StagedAttachmentRefHandle | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment,IPC-ag_capture_screen | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
+ * boundary: in=BrowserFileOrWorkspaceImagePathOrScreenCaptureModeOrAnnotatedPng | out=StagedAttachmentRefHandleOrClipboardAck | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment,IPC-ag_capture_screen,IPC-ag_copy_image_to_clipboard | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
  */
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { callCommand } from "./ipcClient";
 import {
   isImageFile,
@@ -212,21 +213,58 @@ export async function probeModelCapabilities(
 /** 系统截屏模式（EMB-SCREEN-CAPTURE-01）。 */
 export type ScreenCaptureMode = "region" | "window" | "fullscreen";
 
+function resolveCurrentWindowLabel(): string | undefined {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+    return undefined;
+  }
+  try {
+    return getCurrentWindow().label || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 触发 macOS 系统截屏并把结果直接落进既有暂存管道（EMB-SCREEN-CAPTURE-01）。
  *
  * 与粘贴/上传图片完全同构：返回标准 `StagedAttachmentRef`，前端走同一套附件区渲染、
  * 缩略图/灯箱与 `MAX_ATTACHMENTS_PER_TURN` 校验，不另造图片附件协议。
+ * 传入当前窗口标签 `windowLabel`，确保悬浮窗开启「截屏时隐藏当前窗口」仅隐藏该悬浮窗本身。
  * 用户按 Esc 取消由后端返回 `SYS_SCREEN_CAPTURE_CANCELLED`，调用方应静默处理。
  */
 export async function captureScreenAttachment(
   sessionId: string,
   mode: ScreenCaptureMode,
   hideWindow: boolean = true,
+  windowLabel?: string,
+  copyToClipboard: boolean = true,
 ): Promise<StagedAttachmentRef> {
+  const resolvedLabel = windowLabel ?? resolveCurrentWindowLabel();
   return callCommand<StagedAttachmentRef>(
     "ag.capture_screen",
-    { sessionId, mode, hideWindow },
+    {
+      sessionId,
+      mode,
+      hideWindow,
+      copyToClipboard,
+      ...(resolvedLabel ? { windowLabel: resolvedLabel } : {}),
+    },
+    "ag",
+  );
+}
+
+/**
+ * 把（标注后的）PNG 写入系统剪贴板，供用户直接在任意应用里 Cmd+V 粘贴。
+ * 走 macOS NSPasteboard（后端 osascript），不依赖浏览器用户手势。
+ */
+export async function copyImageToClipboard(
+  file: Blob,
+): Promise<{ copied: boolean; byteLen: number }> {
+  const buffer = await file.arrayBuffer();
+  const pngBase64 = arrayBufferToBase64(buffer);
+  return callCommand<{ copied: boolean; byteLen: number }>(
+    "ag.copy_image_to_clipboard",
+    { pngBase64 },
     "ag",
   );
 }

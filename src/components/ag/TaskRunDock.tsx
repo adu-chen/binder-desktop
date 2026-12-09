@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  activeSession,
   shallowEqual,
   useAgStoreSelector,
   type TaskRunView,
@@ -10,6 +9,7 @@ import {
 import { useDeStoreSelector } from "../../store/deStore";
 import { refreshSessionTaskRuns } from "../../services/agService";
 import { currentActionLabel, selectTaskRunForSession } from "./taskRunView";
+import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
 
 type DockTone = "run" | "need" | "fail" | "done" | "end";
 
@@ -61,8 +61,10 @@ function parseWorkingPlanSteps(steps: TaskStepView[]): TaskStepView[] | null {
  * 终态 TaskRun 仅在最近一条用户消息仍属于该任务时展示，避免新对话继续挂着旧任务。
  */
 export function TaskRunDock() {
+  const boundSessionId = useBoundSessionIdOverride();
+  const isFloating = useAgentWindowMode() === "floating";
   const { sessionId, run, plans, decision, turnActive, currentAction } = useAgStoreSelector((state) => {
-    const session = activeSession(state);
+    const session = selectBoundSession(state, boundSessionId);
     const sid = session.id;
     return {
       sessionId: sid,
@@ -100,8 +102,9 @@ export function TaskRunDock() {
 
   // 新提案/新裁决出现时补一次投影：TaskRun 在工具执行边界才落库，不能只等回合终态刷新。
   useEffect(() => {
+    if (isFloating) return;
     void refreshSessionTaskRuns(sessionId);
-  }, [sessionId, totalDiffCount, decision?.requestId]);
+  }, [isFloating, sessionId, totalDiffCount, decision?.requestId]);
 
   if (!run) return null;
 

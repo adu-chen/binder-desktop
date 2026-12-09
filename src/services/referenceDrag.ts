@@ -15,6 +15,7 @@
 
 import {
   REFERENCE_MIME,
+  coerceReferencePayload,
   readReferencePayloadData,
   type ReferencePayload,
 } from "./referencePayload";
@@ -24,6 +25,8 @@ export const DRAG_SESSION_MIME = "application/x-binder-drag-session";
 export const TEXT_MARKER = "binder-ref:";
 /** session 保底过期时间（ms）：drop 未命中（拖拽取消/未进应用）时兜底清理。 */
 const SESSION_TTL = 30_000;
+const REF_DRAG_START_EVENT = "binder:ref-drag-start";
+const REF_DRAG_END_EVENT = "binder:ref-drag-end";
 
 export interface DragSessionEntry {
   payload: ReferencePayload;
@@ -32,6 +35,64 @@ export interface DragSessionEntry {
 
 /** 模块级拖拽会话存储：dragstart 写入，drop 命中或超时清理。测试可经 clearDragSessions 重置。 */
 const sessionStore = new Map<string, DragSessionEntry>();
+
+function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
+}
+
+function broadcastDragEvent(event: string, payload: unknown): void {
+  if (!isTauriRuntime()) return;
+  void import("@tauri-apps/api/event")
+    .then(({ emit }) => emit(event, payload))
+    .catch(() => {});
+}
+
+/**
+ * 注册跨窗口拖拽引用同步桥（Scheme B 独立悬浮 Agent 窗口支持）：
+ * 主窗口或悬浮窗口触发 startReferenceDrag 时经 Tauri 全局事件广播 { id, payload }，
+ * 其他窗口提前写入本地 sessionStore；macOS WKWebView 跨窗口 drop 仅保留 text/plain 的
+ * `binder-ref:<id>` marker，落点窗口即可同步命中 resolveReferenceDrag。
+ */
+export function initReferenceDragBridge(): () => void {
+  if (!isTauriRuntime()) return () => {};
+  let disposed = false;
+  let unlistenStart: (() => void) | null = null;
+  let unlistenEnd: (() => void) | null = null;
+
+  void import("@tauri-apps/api/event")
+    .then(async ({ listen }) => {
+      if (disposed) return;
+      unlistenStart = await listen<{ id?: string; payload?: unknown }>(REF_DRAG_START_EVENT, (ev) => {
+        const id = typeof ev.payload?.id === "string" ? ev.payload.id.trim() : "";
+        const payload = coerceReferencePayload(ev.payload?.payload);
+        if (!id || !payload) return;
+        sweepExpired();
+        sessionStore.set(id, { payload, expiresAt: Date.now() + SESSION_TTL });
+      });
+      if (disposed) {
+        unlistenStart();
+        unlistenStart = null;
+        return;
+      }
+      unlistenEnd = await listen<{ id?: string }>(REF_DRAG_END_EVENT, (ev) => {
+        const id = typeof ev.payload?.id === "string" ? ev.payload.id.trim() : "";
+        if (id) sessionStore.delete(id);
+      });
+      if (disposed) {
+        unlistenEnd();
+        unlistenEnd = null;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    unlistenStart?.();
+    unlistenEnd?.();
+    unlistenStart = null;
+    unlistenEnd = null;
+  };
+}
 
 function dragSessionId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -64,6 +125,7 @@ export function startReferenceDrag(
   dataTransfer.setData(DRAG_SESSION_MIME, id);
   dataTransfer.setData(REFERENCE_MIME, JSON.stringify(payload));
   dataTransfer.setData("text/plain", `${TEXT_MARKER}${id}`);
+  broadcastDragEvent(REF_DRAG_START_EVENT, { id, payload });
   return id;
 }
 
@@ -118,7 +180,9 @@ function safeGetData(dataTransfer: Pick<DataTransfer, "getData">, type: string):
 
 /** 拖拽结束（drop 命中 / dragend / dragcancel / 超时）后清理会话。 */
 export function endReferenceDrag(id: string): void {
-  if (id) sessionStore.delete(id);
+  if (!id) return;
+  sessionStore.delete(id);
+  broadcastDragEvent(REF_DRAG_END_EVENT, { id });
 }
 
 /** 测试辅助：清空全部会话。 */

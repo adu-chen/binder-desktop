@@ -4,7 +4,6 @@ import { Node, mergeAttributes, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor, type Editor as TipTapEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import {
-  activeSession,
   agStore,
   clearPersistedComposerDraft,
   emptyComposerDraft,
@@ -50,6 +49,7 @@ import {
 import {
   MAX_ATTACHMENTS_PER_TURN,
   captureScreenAttachment,
+  copyImageToClipboard,
   readAttachmentPreview,
   stageBrowserFileAttachment,
   stageWorkspaceFileAttachment,
@@ -62,6 +62,12 @@ import { DRAG_SESSION_MIME, resolveReferenceDrag } from "../../services/referenc
 import type { ModelOption } from "../../store/modelStore";
 import { SettingsModal } from "../settings/SettingsModal";
 import { ScreenCaptureAnnotatorDialog } from "./ScreenCaptureAnnotatorDialog";
+import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
+import { dispatchFloatAction, getFloatingWorkspaceId } from "../../services/agentFloatBridge";
+
+function resolveActiveWorkspaceId(): string | undefined {
+  return workspaceShell.getSnapshot().activeWorkspace?.workspaceId ?? getFloatingWorkspaceId();
+}
 
 function providerShortTag(provider: string): string {
   const p = provider.trim().toLowerCase();
@@ -311,6 +317,8 @@ function formatTokenCount(tokens: number | null | undefined): string {
 }
 
 export function Composer() {
+  const boundSessionId = useBoundSessionIdOverride();
+  const isFloating = useAgentWindowMode() === "floating";
   const {
     sessionId,
     sessionMode,
@@ -320,7 +328,7 @@ export function Composer() {
     resumingClarification,
     queuedCount,
   } = useAgStoreSelector((state) => {
-    const session = activeSession(state);
+    const session = selectBoundSession(state, boundSessionId);
     const turnState = selectSessionTurnState(state, session.id);
     return {
       sessionId: turnState.sessionId,
@@ -362,11 +370,10 @@ export function Composer() {
     const current = snap.sessions.find((s) => s.id === sessionId);
     const inMemory = current?.composerDraft;
     if (inMemory && (inMemory.prompt.trim() || inMemory.tokens.length > 0 || (inMemory.attachments?.length ?? 0) > 0)) return inMemory;
-    const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    const wsId = resolveActiveWorkspaceId();
     return loadPersistedComposerDraft(wsId, sessionId) ?? inMemory ?? emptyComposerDraft();
   });
-  const activeSessionId = useAgStoreSelector((state) => state.activeSessionId);
-  const contextBudget = useAgStoreSelector((state) => state.contextBudget);
+  const contextBudget = useAgStoreSelector((state) => state.contextBudgets[sessionId] ?? state.contextBudget);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [contextBusy, setContextBusy] = useState(false);
   const [contextNote, setContextNote] = useState<string | null>(null);
@@ -515,7 +522,7 @@ export function Composer() {
         ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : { attachments: undefined }),
       };
       agStore.setComposerDraft(sid, nextDraft);
-      const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+      const wsId = resolveActiveWorkspaceId();
       savePersistedComposerDraft(wsId, sid, nextDraft);
       return nextDraft;
     });
@@ -560,6 +567,14 @@ export function Composer() {
     const current = annotator;
     if (!current) return;
     const sid = draftSessionIdRef.current;
+    // 标注版先写系统剪贴板：用户在任意应用 Cmd+V 即可粘贴标注后的截图。
+    try {
+      await copyImageToClipboard(file);
+    } catch (err: unknown) {
+      devTrace("AG_VISUAL", "WARN", "annotator.clipboard_write_failed", "标注图写入剪贴板失败", {
+        meta: { reason: err instanceof Error ? err.message : String(err) },
+      });
+    }
     try {
       const staged = await stageBrowserFileAttachment(sid, file);
       const next = attachmentsRef.current.map((item) =>
@@ -669,7 +684,7 @@ export function Composer() {
     agStore.setComposerDraft(sid, nextDraft);
     setAtQuery(activeMentionQuery(editor));
     if (draftPersistTimerRef.current !== null) window.clearTimeout(draftPersistTimerRef.current);
-    const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    const wsId = resolveActiveWorkspaceId();
     draftPersistTimerRef.current = window.setTimeout(() => {
       savePersistedComposerDraft(wsId, sid, nextDraft);
     }, 300);
@@ -712,7 +727,7 @@ export function Composer() {
     if (!editor || draftSessionIdRef.current === sessionId) return;
     const latestSession = agStore.getSnapshot().sessions.find((s) => s.id === sessionId);
     const inMemory = latestSession?.composerDraft;
-    const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    const wsId = resolveActiveWorkspaceId();
     const nextDraft = (inMemory && (inMemory.prompt.trim() || inMemory.tokens.length > 0))
       ? inMemory
       : (loadPersistedComposerDraft(wsId, sessionId) ?? inMemory ?? emptyComposerDraft());
@@ -726,8 +741,11 @@ export function Composer() {
   }, [editor, sessionId]);
 
   useEffect(() => {
-    if (sessionMode === "build") agStore.setMode("edit");
-  }, [sessionId, sessionMode]);
+    if (sessionMode === "build") {
+      if (isFloating) void dispatchFloatAction({ type: "setMode", sessionId, mode: "edit" });
+      else agStore.setMode("edit", sessionId);
+    }
+  }, [isFloating, sessionId, sessionMode]);
 
   // REQ-REF-010：@ 候选覆盖可读文档与工作区图片资产（PNG/JPEG/WebP）。
   const isReadableReferenceDoc = (relPath: string): boolean => {
@@ -756,7 +774,7 @@ export function Composer() {
   useEffect(() => {
     if (!editor) return;
     registerReferenceInsertHandler(insertReferencePayload);
-    return () => registerReferenceInsertHandler(() => {});
+    return () => registerReferenceInsertHandler(null);
   }, [editor, insertReferencePayload]);
 
   const selectAtMention = (relPath: string) => {
@@ -802,7 +820,7 @@ export function Composer() {
     const emptyDraft = emptyComposerDraft();
     setDraft(emptyDraft);
     agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
-    clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
+    clearPersistedComposerDraft(resolveActiveWorkspaceId(), draftSessionIdRef.current);
     setAtQuery(null);
     setAttachmentError("");
   };
@@ -885,13 +903,19 @@ export function Composer() {
     const liveAg = agStore.getSnapshot();
     if (liveAg.activeTurns[sessionId]) {
       if (queuedCount >= MAX_QUEUED_PROMPTS) return;
-      const added = agStore.enqueuePrompt(sessionId, {
+      const queuePayload = {
         prompt: snapshot.prompt.trim() || (submittedAttachments.length > 0 ? "请参考以上附件内容" : "请参考以上引用内容"),
         references: snapshot.references,
         displayParts: snapshot.parts,
         ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
-      });
-      if (added) clearComposerDraft();
+      };
+      if (isFloating) {
+        void dispatchFloatAction({ type: "enqueuePrompt", sessionId, item: queuePayload });
+        clearComposerDraft();
+      } else {
+        const added = agStore.enqueuePrompt(sessionId, queuePayload);
+        if (added) clearComposerDraft();
+      }
       return;
     }
 
@@ -900,11 +924,16 @@ export function Composer() {
       return;
     }
     setModelError("");
-    void Promise.resolve(startTurn(snapshot.prompt, {
+    const turnOpts = {
+      targetSessionId: sessionId,
       references: snapshot.references,
       displayParts: snapshot.parts,
       ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
-    })).catch((error: unknown) => {
+    };
+    const promise = isFloating
+      ? dispatchFloatAction({ type: "startTurn", sessionId, prompt: snapshot.prompt, opts: turnOpts })
+      : Promise.resolve(startTurn(snapshot.prompt, turnOpts));
+    void promise.catch((error: unknown) => {
       setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
     });
     clearComposerDraft();
@@ -951,7 +980,8 @@ export function Composer() {
             window.clearTimeout(escStopTimerRef.current);
             escStopTimerRef.current = null;
           }
-          void cancelActiveTurn();
+          if (isFloating) void dispatchFloatAction({ type: "cancelTurn", sessionId });
+          else void cancelActiveTurn(sessionId);
         } else {
           setEscStopArmed(true);
           if (escStopTimerRef.current !== null) window.clearTimeout(escStopTimerRef.current);
@@ -1067,7 +1097,10 @@ export function Composer() {
             return false;
           }
           setModelError("");
-          void Promise.resolve(startTurn(prompt)).catch((error: unknown) => {
+          const batchPromise = isFloating
+            ? dispatchFloatAction({ type: "startTurn", sessionId, prompt, opts: { targetSessionId: sessionId } })
+            : Promise.resolve(startTurn(prompt, { targetSessionId: sessionId }));
+          void batchPromise.catch((error: unknown) => {
             setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
           });
           return true;
@@ -1406,7 +1439,8 @@ export function Composer() {
                                 aria-checked={isSelected}
                                 className={`cbar-pop-item cbar-perm-item is-${opt.value}${isSelected ? " selected" : ""}`}
                                 onClick={() => {
-                                  agStore.setSessionPermissionLevel(sessionId, opt.value);
+                                  if (isFloating) void dispatchFloatAction({ type: "setPermissionLevel", sessionId, level: opt.value });
+                                  else agStore.setSessionPermissionLevel(sessionId, opt.value);
                                   setPermPop(false);
                                 }}
                               >
@@ -1492,7 +1526,8 @@ export function Composer() {
                             aria-checked={isSelected}
                             className={`cbar-pop-item${isSelected ? " selected" : ""}`}
                             onClick={() => {
-                              modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: key });
+                              if (isFloating) void dispatchFloatAction({ type: "setModelPref", modelKey: key });
+                              else modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: key });
                               setModelError("");
                               setModelPop(false);
                             }}
@@ -1582,7 +1617,13 @@ export function Composer() {
                       onClick={() => {
                         if (contextBusy) return;
                         setContextBusy(true);
-                        void compactSession(activeSessionId)
+                        const run = isFloating
+                          ? dispatchFloatAction<{ beforeTokens: number; afterTokens: number }>({
+                              type: "compactSession",
+                              sessionId,
+                            })
+                          : compactSession(sessionId);
+                        void run
                           .then((result) => setContextNote(
                             `已整理：${formatTokenCount(result.beforeTokens)} → ${formatTokenCount(result.afterTokens)}`,
                           ))
@@ -1602,7 +1643,13 @@ export function Composer() {
                       onClick={() => {
                         if (contextBusy) return;
                         setContextBusy(true);
-                        void forkSession(activeSessionId)
+                        const run = isFloating
+                          ? dispatchFloatAction<{ session: { title: string } }>({
+                              type: "forkSession",
+                              sessionId,
+                            })
+                          : forkSession(sessionId);
+                        void run
                           .then((result) => setContextNote(`已创建分支：${result.session.title}`))
                           .catch((error: unknown) => setContextNote(
                             error instanceof Error ? error.message : String(error),
@@ -1621,7 +1668,7 @@ export function Composer() {
 
           <button
             className={`composer-send composer-send-main ${sendCls}`}
-            onClick={sending ? () => void cancelActiveTurn() : send}
+            onClick={sending ? () => { if (isFloating) void dispatchFloatAction({ type: "cancelTurn", sessionId }); else void cancelActiveTurn(sessionId); } : send}
             disabled={!sending && !canSend}
             aria-label={sending ? "停止当前 Agent 回合" : "发送"}
             title={

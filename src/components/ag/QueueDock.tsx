@@ -1,6 +1,8 @@
 import { memo, useRef, useState } from "react";
-import { activeSession, agStore, selectSessionTurnState, shallowEqual, useAgStoreSelector, type QueuedPromptItem } from "../../store/agStore";
+import { agStore, selectSessionTurnState, shallowEqual, useAgStoreSelector, type QueuedPromptItem } from "../../store/agStore";
 import { startTurn, steerActiveTurn } from "../../services/agService";
+import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
+import { dispatchFloatAction } from "../../services/agentFloatBridge";
 
 const EMPTY_QUEUE: QueuedPromptItem[] = [];
 
@@ -11,8 +13,10 @@ const EMPTY_QUEUE: QueuedPromptItem[] = [];
  * 不展示自动发送/停止后手动发送等提示；禁止状态下按钮不可点击，仅通过 title 表达原因。
  */
 export const QueueDock = memo(function QueueDock() {
+  const boundSessionId = useBoundSessionIdOverride();
+  const isFloating = useAgentWindowMode() === "floating";
   const { sessionId, items, sendingInThisSession, blockedByDecision } = useAgStoreSelector((state) => {
-    const session = activeSession(state);
+    const session = selectBoundSession(state, boundSessionId);
     const turnState = selectSessionTurnState(state, session.id);
     return {
       sessionId: turnState.sessionId,
@@ -36,10 +40,22 @@ export const QueueDock = memo(function QueueDock() {
 
   const commitEdit = (itemId: string) => {
     if (editText.trim()) {
-      agStore.updateQueuedPrompt(sessionId, itemId, editText);
+      if (isFloating) {
+        void dispatchFloatAction({ type: "updateQueuedPrompt", sessionId, itemId, prompt: editText });
+      } else {
+        agStore.updateQueuedPrompt(sessionId, itemId, editText);
+      }
     }
     setEditingId(null);
     setEditText("");
+  };
+
+  const removeItem = (itemId: string) => {
+    if (isFloating) {
+      void dispatchFloatAction({ type: "removeQueuedPrompt", sessionId, itemId });
+    } else {
+      agStore.removeQueuedPrompt(sessionId, itemId);
+    }
   };
 
   const deliver = async (item: QueuedPromptItem) => {
@@ -50,23 +66,43 @@ export const QueueDock = memo(function QueueDock() {
     try {
       if (liveTurn.sendingInThisSession) {
         // 运行中仅允许向当前会话的活跃回合补充；成功才移除，失败保留队列项。
-        const accepted = await steerActiveTurn(item.prompt, item.references, sessionId);
+        const accepted = isFloating
+          ? await dispatchFloatAction<boolean>({
+              type: "steerTurn",
+              sessionId,
+              prompt: item.prompt,
+              references: item.references,
+            })
+          : await steerActiveTurn(item.prompt, item.references, sessionId);
         if (accepted) {
-          agStore.removeQueuedPrompt(sessionId, item.id);
+          removeItem(item.id);
         }
         return;
       }
       // 停止/空闲态：先移出队列再派发，防止 startTurn 结束时 done 自动出队重复执行同一项；
       // 仅在 startTurn 抛错/拒绝时回插队首避免丢消息。
-      agStore.removeQueuedPrompt(sessionId, item.id);
+      removeItem(item.id);
       try {
-        await Promise.resolve(startTurn(item.prompt, {
-          targetSessionId: sessionId,
-          references: item.references,
-          displayParts: item.displayParts,
-        }));
+        if (isFloating) {
+          await dispatchFloatAction({
+            type: "startTurn",
+            sessionId,
+            prompt: item.prompt,
+            opts: {
+              targetSessionId: sessionId,
+              references: item.references,
+              displayParts: item.displayParts,
+            },
+          });
+        } else {
+          await Promise.resolve(startTurn(item.prompt, {
+            targetSessionId: sessionId,
+            references: item.references,
+            displayParts: item.displayParts,
+          }));
+        }
       } catch (error) {
-        agStore.prependQueuedPrompt(sessionId, item);
+        if (!isFloating) agStore.prependQueuedPrompt(sessionId, item);
         console.error("[ag-queue] manual dispatch failed", error);
       }
     } finally {
@@ -160,7 +196,7 @@ export const QueueDock = memo(function QueueDock() {
                 className="queuedock-btn queuedock-del"
                 aria-label="移除队列项"
                 title="移除"
-                onClick={() => agStore.removeQueuedPrompt(sessionId, item.id)}
+                onClick={() => removeItem(item.id)}
               >
                 ×
               </button>

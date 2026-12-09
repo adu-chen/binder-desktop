@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { agStore, useAgStoreSelector } from "../../store/agStore";
 import { MessageList } from "./MessageList";
 import { TaskRunDock } from "./TaskRunDock";
@@ -6,12 +6,23 @@ import { Composer } from "./Composer";
 import { DecisionBar } from "./DecisionBar";
 import { QueueDock } from "./QueueDock";
 import { DiffAllActionsBar } from "../de/DiffAllActionsBar";
-import { startReferenceDrag } from "../../services/referenceDrag";
-import { closeAgentSession, deleteAgentSession, newAgentSession, switchAgentSession } from "../../services/agService";
+import { newAgentSession, switchAgentSession } from "../../services/agService";
 import { emitBinderEvent } from "../../services/binderEvents";
 import { openExternalUrl } from "../../services/prvService";
 import { accountPortalUrl } from "../../services/acctPortal";
 import { acctStore } from "../../store/acctStore";
+import {
+  AgentSessionProvider,
+  selectBoundSession,
+  type AgentWindowMode,
+} from "./AgentSessionContext";
+import {
+  closeAgentSessionWindow,
+  detachAgentSessionWindow,
+  dispatchFloatAction,
+  finishAgentFloatDrag,
+  moveAgentSessionWindow,
+} from "../../services/agentFloatBridge";
 
 export type AgentGateKind = "auth" | "quota" | "network" | "other";
 
@@ -40,6 +51,9 @@ const NETWORK_ERROR_CODES = new Set([
   "AG_GATE_OFFLINE",
 ]);
 
+/** 拖动停靠标题栏触发脱离悬浮的位移阈值（CSS px）。 */
+const DETACH_DRAG_THRESHOLD_PX = 12;
+
 /** 三路门禁错误分流：认证失效 / 订阅额度拒绝 / 网络不可达。
  *  后端结构化 `reauthRequired` 优先级高于错误码映射，避免过期会话触发 `AG_GATE_DENIED` 时被误归入配额提示。 */
 export function classifyAgentGateError(
@@ -55,71 +69,33 @@ export function classifyAgentGateError(
   return { kind: "other", code };
 }
 
-interface SessionTabMeta {
+export interface AgentPanelProps {
+  onOpenSessionsPanel?: () => void;
+  /** 独立悬浮窗模式下显式绑定的会话 ID；停靠模式留空，跟随 dockedSessionId / activeSessionId。 */
+  sessionId?: string;
+  windowMode?: AgentWindowMode;
+}
+
+interface ActiveSessionHead {
   id: string;
   title: string;
-  archived: boolean;
-  placeholder?: boolean;
-  createdAt: number;
-  messageCount: number;
-  /** Session Fork 谱系：来源会话 id（null 表示根会话）。 */
   parentSessionId?: string;
 }
 
-function formatSessionTime(ts: number): string {
-  if (!ts || !Number.isFinite(ts)) return "";
-  const now = new Date();
-  const diffMs = now.getTime() - ts;
-  if (diffMs < 60_000) return "刚刚";
-  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)} 分钟前`;
-  const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const sameDay =
-    d.getFullYear() === now.getFullYear()
-    && d.getMonth() === now.getMonth()
-    && d.getDate() === now.getDate();
-  if (sameDay) return `今天 ${hh}:${mm}`;
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const isYesterday =
-    d.getFullYear() === yesterday.getFullYear()
-    && d.getMonth() === yesterday.getMonth()
-    && d.getDate() === yesterday.getDate();
-  if (isYesterday) return `昨天 ${hh}:${mm}`;
-  const mo = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${mo}-${day} ${hh}:${mm}`;
-}
-
 interface AgentPanelSlice {
-  tabs: SessionTabMeta[];
-  activeSessionId: string;
-  runningSessionIds: string[];
+  activeSession: ActiveSessionHead | null;
+  hasOpenSession: boolean;
 }
 
 function samePanelSlice(a: AgentPanelSlice, b: AgentPanelSlice): boolean {
-  if (a.activeSessionId !== b.activeSessionId) return false;
-  if (a.runningSessionIds.length !== b.runningSessionIds.length) return false;
-  for (let i = 0; i < a.runningSessionIds.length; i += 1) {
-    if (a.runningSessionIds[i] !== b.runningSessionIds[i]) return false;
-  }
-  if (a.tabs.length !== b.tabs.length) return false;
-  for (let i = 0; i < a.tabs.length; i += 1) {
-    const x = a.tabs[i];
-    const y = b.tabs[i];
-    if (
-      x.id !== y.id
-      || x.title !== y.title
-      || x.archived !== y.archived
-      || x.placeholder !== y.placeholder
-      || x.createdAt !== y.createdAt
-      || x.messageCount !== y.messageCount
-      || x.parentSessionId !== y.parentSessionId
-    ) {
-      return false;
-    }
-  }
-  return true;
+  if (a.hasOpenSession !== b.hasOpenSession) return false;
+  if (a.activeSession === null && b.activeSession === null) return true;
+  if (a.activeSession === null || b.activeSession === null) return false;
+  return (
+    a.activeSession.id === b.activeSession.id
+    && a.activeSession.title === b.activeSession.title
+    && a.activeSession.parentSessionId === b.activeSession.parentSessionId
+  );
 }
 
 // 开发验证入口默认隐藏；仅显式设置 VITE_ENABLE_AGENT_VERIFICATION=1 时在 dev 构建中恢复。
@@ -131,32 +107,51 @@ const VerificationPanel = VERIFICATION_ENTRY_ENABLED
 
 /**
  * 代理编辑面板 AgentPanel（A-SYS-C-T-02 §3 · PI-FE-06 / PI-AG-UI-01）。
- * 顶部=多会话标签栏（新建/关闭/历史重开，运行期内存态，持久化随 BR-AG-PERSIST-001 接线批）；
- * 中部=消息流（DiffCard 嵌入对应回合消息内）；输入框上方=批量裁决条（无待裁决自隐藏）；底部=Composer。
- * 编辑/代理构建模式切换已移入 Composer 框内（原顶部切换移除，逻辑同源 agStore session.mode）。
- * AI 调用前经订阅门禁硬门（X-SEQ-001，后端 ensure_gate_passed）；客户端不持密钥（X-FORBID-001）。
+ * 支持双模式：
+ * - docked（主工作台右侧停靠）：拖动标题栏超过阈值可脱离为独立 OS 悬浮窗口；
+ * - floating（独立 OS 悬浮窗口）：拖动标题栏可自由移动并吸附回主窗顶部标题栏右侧停靠区，
+ *   右上角提供关闭按钮（×）关闭悬浮窗口并同步清除列表打开状态。
  */
-export function AgentPanel() {
-  const { tabs: sessions, activeSessionId, runningSessionIds } = useAgStoreSelector<AgentPanelSlice>(
-    (state) => ({
-      tabs: state.sessions.map((s) => ({
-        id: s.id,
-        title: s.title,
-        archived: s.archived,
-        placeholder: s.placeholder,
-        createdAt: s.createdAt,
-        messageCount: s.messages.length,
-        parentSessionId: s.parentSessionId,
-      })),
-      activeSessionId: state.activeSessionId,
-      runningSessionIds: Object.keys(state.activeTurns).sort(),
-    }),
+export function AgentPanel({
+  onOpenSessionsPanel,
+  sessionId: boundSessionId,
+  windowMode = "docked",
+}: AgentPanelProps = {}) {
+  const isFloating = windowMode === "floating";
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [detaching, setDetaching] = useState(false);
+
+  const { activeSession, hasOpenSession } = useAgStoreSelector<AgentPanelSlice>(
+    (state) => {
+      if (isFloating && boundSessionId) {
+        const matched = state.sessions.find((s) => s.id === boundSessionId) ?? null;
+        return {
+          activeSession: matched
+            ? { id: matched.id, title: matched.title, parentSessionId: matched.parentSessionId }
+            : null,
+          hasOpenSession: Boolean(matched),
+        };
+      }
+      const open = state.sessions.filter((s) => !s.archived && !s.placeholder);
+      const docked = state.dockedSessionId
+        ? state.sessions.find((s) => s.id === state.dockedSessionId && !s.placeholder) ?? null
+        : null;
+      const active = docked ?? open.find((s) => s.id === state.activeSessionId) ?? open[0] ?? null;
+      return {
+        activeSession: active
+          ? { id: active.id, title: active.title, parentSessionId: active.parentSessionId }
+          : null,
+        hasOpenSession: Boolean(active),
+      };
+    },
     samePanelSlice,
   );
 
+  const effectiveSessionId = isFloating ? boundSessionId : activeSession?.id;
+
   const latestError = useAgStoreSelector(
     (state) => {
-      const session = state.sessions.find((candidate) => candidate.id === state.activeSessionId);
+      const session = selectBoundSession(state, effectiveSessionId);
       const message = [...(session?.messages ?? [])].reverse().find((m) => m.error);
       return message
         ? { id: message.id, content: message.content, reauthRequired: message.reauthRequired === true }
@@ -184,371 +179,421 @@ export function AgentPanel() {
       setGateNotice(null);
     }
   }, [latestError]);
-  const [histOpen, setHistOpen] = useState(false);
-  const [histQuery, setHistQuery] = useState("");
-  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const historyMenuRef = useRef<HTMLDivElement>(null);
-  const open = sessions.filter((s) => !s.archived && !s.placeholder);
-  const history = sessions.filter((s) => !s.placeholder).sort((a, b) => b.createdAt - a.createdAt);
-  const trimmedHistQuery = histQuery.trim().toLowerCase();
-  const filteredHistory = trimmedHistQuery
-    ? history.filter((s) => s.title.toLowerCase().includes(trimmedHistQuery))
-    : history;
-  const showEmpty = open.length === 0;
 
-  useEffect(() => {
-    if (!histOpen) {
-      setConfirmDelete(null);
-      setHistQuery("");
+  const handleOpenSettings = (tab: "account" | "billing" | "models") => {
+    if (isFloating) {
+      void dispatchFloatAction({ type: "openSettings", tab });
+    } else {
+      emitBinderEvent("binder:open-settings", { tab });
+    }
+  };
+
+  const handleNewSession = () => {
+    if (isFloating) {
+      void dispatchFloatAction({ type: "newSession" });
+    } else {
+      newAgentSession();
+    }
+  };
+
+  const handleSwitchBranchParent = (parentSessionId: string) => {
+    if (isFloating) {
+      void dispatchFloatAction({ type: "switchSession", sessionId: parentSessionId });
+    } else {
+      switchAgentSession(parentSessionId);
+    }
+  };
+
+  const handleCloseFloatingWindow = () => {
+    if (!isFloating || !effectiveSessionId) return;
+    void closeAgentSessionWindow(effectiveSessionId).catch((err) => {
+      console.error("[ag-float] close window failed", err);
+    });
+  };
+
+  const handleTitlebarPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, [role='button']")) return;
+    if (!activeSession) return;
+
+    if (isFloating) {
+      event.preventDefault();
+      const sid = activeSession.id;
+      const dragStartAt = Date.now();
+      void import("@tauri-apps/api/window")
+        .then(async ({ getCurrentWindow }) => {
+          const win = getCurrentWindow();
+          let finished = false;
+          const finishOnce = () => {
+            if (finished) return;
+            finished = true;
+            window.removeEventListener("pointerup", onRelease, true);
+            window.removeEventListener("mouseup", onRelease, true);
+            window.removeEventListener("pointermove", onMoveCheck, true);
+            window.removeEventListener("blur", onRelease);
+            void finishAgentFloatDrag({ windowLabel: win.label, sessionId: sid }).catch((err) => {
+              console.error("[ag-float] finish drag failed", err);
+            });
+          };
+          const onRelease = () => finishOnce();
+          const onMoveCheck = (moveEv: PointerEvent) => {
+            if (moveEv.buttons === 0) finishOnce();
+          };
+          window.addEventListener("pointerup", onRelease, true);
+          window.addEventListener("mouseup", onRelease, true);
+          window.addEventListener("pointermove", onMoveCheck, true);
+          window.addEventListener("blur", onRelease);
+          try {
+            await win.startDragging();
+          } catch (err) {
+            finishOnce();
+            throw err;
+          }
+          // 若 startDragging 同步阻塞至松手（耗时 >= 80ms）则立即收口；
+          // 若 macOS 非阻塞立即返回，则交由松手/移出监听在真实松手时触发 finishAgentFloatDrag。
+          if (Date.now() - dragStartAt >= 80) {
+            finishOnce();
+          }
+        })
+        .catch((err) => {
+          console.error("[ag-float] floating drag failed", err);
+        });
       return;
     }
-    function handleDocumentMouseDown(event: MouseEvent) {
-      const target = event.target;
-      if (target instanceof Node && historyMenuRef.current?.contains(target)) return;
-      setHistOpen(false);
-    }
-    document.addEventListener("mousedown", handleDocumentMouseDown);
-    return () => document.removeEventListener("mousedown", handleDocumentMouseDown);
-  }, [histOpen]);
 
-  async function executeDeleteSession(sessionId: string) {
-    if (deletingSessionId || agStore.getSnapshot().activeTurns[sessionId]) return;
-    setDeletingSessionId(sessionId);
-    setDeleteError(null);
-    setConfirmDelete(null);
+    // 停靠模式：拖过阈值立即弹出置顶悬浮窗（不抢主窗焦点），由 documentElement 持有指针捕获，
+    // 拖动全程通过 rAF + sys.move_agent_window 让真实窗口紧跟鼠标移动，松手后取消置顶并聚焦。
+    const captureTarget = document.documentElement;
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const initialRect = panelRef.current?.getBoundingClientRect();
+    const width = Math.max(360, Math.round(initialRect?.width ?? 420));
+    const height = Math.max(480, Math.round(initialRect?.height ?? 680));
+    const grabOffsetX = Math.round(
+      Math.max(48, Math.min(width - 48, startX - (initialRect?.left ?? startX - width / 2))),
+    );
+    const grabOffsetY = Math.round(
+      Math.max(12, Math.min(36, startY - (initialRect?.top ?? startY - 20))),
+    );
+    const sid = activeSession.id;
+    const title = activeSession.title;
+    const computeScreenPos = (clientX: number, clientY: number) => {
+      const screenLeft = typeof window.screenX === "number" ? window.screenX : 0;
+      const screenTop = typeof window.screenY === "number" ? window.screenY : 0;
+      return {
+        x: Math.round(screenLeft + clientX - grabOffsetX),
+        y: Math.round(screenTop + clientY - grabOffsetY),
+      };
+    };
+    let detached = false;
+    let detachReady = false;
+    let detachFailed = false;
+    let detachPromise: Promise<void> | null = null;
+    let moveInFlight = false;
+    let pendingMove: { x: number; y: number } | null = null;
+    let rafId: number | null = null;
+    let finished = false;
+
     try {
-      await deleteAgentSession(sessionId);
-    } catch (e) {
-      console.error(`ag.delete_session failed ${JSON.stringify(e)}`);
-      setDeleteError("删除代理编辑会话失败，请稍后重试。");
-    } finally {
-      setDeletingSessionId(null);
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // jsdom 或非支持环境下安全降级到 window 监听
     }
-  }
 
-  function requestDeleteSession(sessionId: string, title: string) {
-    if (deletingSessionId || agStore.getSnapshot().activeTurns[sessionId]) return;
-    setDeleteError(null);
-    setConfirmDelete({ id: sessionId, title });
-  }
+    const flushMove = () => {
+      rafId = null;
+      if (finished || !detachReady || detachFailed || moveInFlight || !pendingMove) return;
+      const next = pendingMove;
+      pendingMove = null;
+      moveInFlight = true;
+      void moveAgentSessionWindow({
+        sessionId: sid,
+        grabOffsetX,
+        grabOffsetY,
+        x: next.x,
+        y: next.y,
+      })
+        .catch(() => {
+          // 拖动帧偶发失败忽略，下一帧继续对齐系统鼠标
+        })
+        .finally(() => {
+          moveInFlight = false;
+          if (!finished && pendingMove && rafId === null) {
+            rafId = window.requestAnimationFrame(flushMove);
+          }
+        });
+    };
+
+    const scheduleMove = () => {
+      if (finished || !detachReady || detachFailed || moveInFlight || rafId !== null) return;
+      rafId = window.requestAnimationFrame(flushMove);
+    };
+
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingMove = null;
+      try {
+        if (captureTarget.hasPointerCapture?.(pointerId)) {
+          captureTarget.releasePointerCapture?.(pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKeyDown);
+      setDetaching(false);
+    };
+
+    const finalizeDetachedWindow = (finalPos?: { x: number; y: number }) => {
+      const promise = detachPromise;
+      if (!detached || !promise) return;
+      void promise.finally(() => {
+        if (detachFailed) return;
+        void finishAgentFloatDrag({
+          windowLabel: "",
+          sessionId: sid,
+          allowRedock: false,
+          grabOffsetX,
+          grabOffsetY,
+          x: finalPos?.x,
+          y: finalPos?.y,
+        }).catch((err) => {
+          console.error("[ag-float] finish detach drag failed", err);
+        });
+      });
+    };
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (finished) return;
+      const pos = computeScreenPos(moveEvent.clientX, moveEvent.clientY);
+      if (!detached) {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (Math.hypot(dx, dy) < DETACH_DRAG_THRESHOLD_PX) return;
+        detached = true;
+        agStore.detachSessionToFloat(sid);
+        detachPromise = detachAgentSessionWindow({
+          sessionId: sid,
+          title,
+          x: pos.x,
+          y: pos.y,
+          width,
+          height,
+          grabOffsetX,
+          grabOffsetY,
+          dragging: true,
+        })
+          .then(() => {
+            detachReady = true;
+            if (!finished && pendingMove) scheduleMove();
+          })
+          .catch((err) => {
+            detachFailed = true;
+            console.error("[ag-float] detach failed, rolling back to docked", err);
+            agStore.redockSessionFromFloat(sid);
+          });
+        return;
+      }
+      if (detachFailed) return;
+      pendingMove = pos;
+      scheduleMove();
+    };
+
+    const onUp = (upEvent: PointerEvent) => {
+      const finalPos = computeScreenPos(upEvent.clientX, upEvent.clientY);
+      cleanup();
+      finalizeDetachedWindow(finalPos);
+    };
+
+    const onCancel = () => {
+      cleanup();
+      finalizeDetachedWindow();
+    };
+
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === "Escape") {
+        cleanup();
+        finalizeDetachedWindow();
+      }
+    };
+
+    setDetaching(true);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKeyDown);
+  };
+
+  const showEmpty = !hasOpenSession;
 
   return (
-    <div className="chatpanel">
-      {VerificationPanel && <Suspense fallback={null}><VerificationPanel /></Suspense>}
-      <div className="agtabs" data-tauri-drag-region>
-        <div className="agtabs-list" role="tablist" data-tauri-drag-region>
-          {open.map((s) => (
-            <div
-              key={s.id}
-              role="tab"
-              aria-selected={s.id === activeSessionId}
-              className={`agtab${s.id === activeSessionId ? " active" : ""}`}
-              draggable
-              onDragStart={(e) => {
-                const liveSession = agStore.getSnapshot().sessions.find((candidate) => candidate.id === s.id);
-                startReferenceDrag(e.dataTransfer, {
-                  kind: "session",
-                  sessionId: s.id,
-                  title: s.title,
-                  messages: (liveSession?.messages ?? [])
-                    .filter((m) => !m.error && m.content.trim())
-                    .map((m) => ({ role: m.role, content: m.content })),
-                });
-              }}
-              onClick={() => switchAgentSession(s.id)}
-              title={s.title}
-            >
-              {s.parentSessionId && (
-                <button
-                  type="button"
-                  className="agtab-branch"
-                  aria-label="分支来源"
-                  title="来自原会话 · 点击跳回"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    switchAgentSession(s.parentSessionId as string);
-                  }}
-                >
-                  分支
-                </button>
-              )}
-              <span className="agtab-title">{s.title}</span>
-              <button
-                className="agtab-x"
-                aria-label="关闭会话"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeAgentSession(s.id);
-                }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-        <div className="agtabs-ops">
-          <button
-            type="button"
-            className="agtabs-op"
-            title="新建对话"
-            aria-label="新建对话"
-            onClick={() => newAgentSession()}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M8 3v10M3 8h10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-          <div className="agtabs-hist-wrap" ref={historyMenuRef}>
+    <AgentSessionProvider sessionId={isFloating ? boundSessionId : undefined} windowMode={windowMode}>
+      <div
+        ref={panelRef}
+        className={`chatpanel${isFloating ? " is-floating" : ""}${detaching ? " is-detaching" : ""}`}
+      >
+        {VerificationPanel && !isFloating && (
+          <Suspense fallback={null}><VerificationPanel /></Suspense>
+        )}
+        <div
+          className={`agtabs agtabs-minimal${isFloating ? " is-floating" : ""}`}
+          onPointerDown={handleTitlebarPointerDown}
+          title={isFloating ? "拖动移动窗口；拖至主窗顶部标题栏可重新吸附停靠" : "拖动标题栏可脱离为独立悬浮窗口"}
+        >
+          <div className="aghead-main">
+            {activeSession && (
+              <>
+                <span className="aghead-title" title={activeSession.title}>
+                  {activeSession.title}
+                </span>
+                {activeSession.parentSessionId && (
+                  <button
+                    type="button"
+                    className="agtab-branch"
+                    aria-label="分支来源"
+                    title="来自原会话 · 点击跳回"
+                    onClick={() => handleSwitchBranchParent(activeSession.parentSessionId as string)}
+                  >
+                    分支
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+          <div className="agtabs-ops">
             <button
               type="button"
-              className={`agtabs-op${histOpen ? " active" : ""}`}
-              title="历史会话"
-              aria-label="历史会话"
-              aria-expanded={histOpen}
-              onClick={() => setHistOpen((v) => !v)}
+              className="agtabs-op"
+              title="新建对话"
+              aria-label="新建对话"
+              onClick={handleNewSession}
             >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path
-                  d="M2.6 8a5.4 5.4 0 1 0 1.4-3.65L2.5 5.8"
+                  d="M8 3v10M3 8h10"
                   stroke="currentColor"
-                  strokeWidth="1.45"
+                  strokeWidth="1.5"
                   strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M2.5 3.1v2.7h2.7"
-                  stroke="currentColor"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M8 5.1v3.1l2.2 1.3"
-                  stroke="currentColor"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
                 />
               </svg>
             </button>
-            {histOpen && (
-              <div className="agtabs-history" role="dialog" aria-label="历史会话">
-                <div className="agtabs-history-hd">
-                  <span className="agtabs-history-hd-title">历史会话</span>
-                  <span className="agtabs-history-hd-count">{history.length}</span>
-                </div>
-                {history.length >= 2 && (
-                  <div className="agtabs-history-search">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" strokeWidth="1.5" />
-                      <path d="M10.8 10.8L13.8 13.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                    <input
-                      type="text"
-                      value={histQuery}
-                      onChange={(e) => setHistQuery(e.target.value)}
-                      placeholder="检索会话标题…"
-                      aria-label="检索历史会话"
-                    />
-                  </div>
-                )}
-                <div className="agtabs-history-list">
-                  {history.length === 0 ? (
-                    <p className="agtabs-history-empty">暂无历史对话</p>
-                  ) : filteredHistory.length === 0 ? (
-                    <p className="agtabs-history-empty">未匹配到包含「{histQuery}」的会话</p>
-                  ) : (
-                    filteredHistory.map((s) => {
-                      const isCurrent = s.id === activeSessionId;
-                      const statusClass = isCurrent ? "is-current" : s.archived ? "is-archived" : "is-open";
-                      const statusLabel = isCurrent ? "当前" : s.archived ? "已关闭" : "打开中";
-                      const relTime = formatSessionTime(s.createdAt);
-                      return (
-                        <Fragment key={s.id}>
-                          <div className={`agtabs-history-item${isCurrent ? " is-current" : ""}`}>
-                            <button
-                              type="button"
-                              className="agtabs-history-main"
-                              onClick={() => {
-                                switchAgentSession(s.id);
-                                setHistOpen(false);
-                              }}
-                            >
-                              <div className="agtabs-history-top">
-                                <span className="agtabs-history-title" title={s.title}>
-                                  {s.title}
-                                </span>
-                                <span className={`agtabs-history-badge ${statusClass}`}>
-                                  {statusLabel}
-                                </span>
-                              </div>
-                              <div className="agtabs-history-meta">
-                                {relTime && <span>{relTime}</span>}
-                                {s.messageCount > 0 && (
-                                  <span>{relTime ? ` · ${s.messageCount} 条消息` : `${s.messageCount} 条消息`}</span>
-                                )}
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              className="agtabs-history-del"
-                              aria-label={`删除会话 ${s.title}`}
-                              title="删除会话"
-                              disabled={Boolean(deletingSessionId) || runningSessionIds.includes(s.id)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                requestDeleteSession(s.id, s.title);
-                              }}
-                            >
-                              {deletingSessionId === s.id ? (
-                                <span className="agtabs-history-del-busy">…</span>
-                              ) : (
-                                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                                  <path
-                                    d="M3 4.5h10M6.2 4.5V3.2c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8.1c0 .5.4.9.9.9h4c.5 0 .9-.4.9-.9l.6-8.1"
-                                    stroke="currentColor"
-                                    strokeWidth="1.35"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  />
-                                </svg>
-                              )}
-                            </button>
-                          </div>
-                          {confirmDelete?.id === s.id && (
-                            <div className="agtabs-confirm agtabs-confirm-inline" role="alertdialog" aria-label="确认删除会话">
-                              <p className="agtabs-confirm-msg">
-                                确认删除会话“{confirmDelete.title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。
-                              </p>
-                              <div className="agtabs-confirm-actions">
-                                <button
-                                  type="button"
-                                  className="agtabs-confirm-danger"
-                                  onClick={() => void executeDeleteSession(confirmDelete.id)}
-                                >
-                                  确认删除
-                                </button>
-                                <button type="button" onClick={() => setConfirmDelete(null)}>
-                                  取消
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </Fragment>
-                      );
-                    })
-                  )}
-                </div>
-                {deleteError && (
-                  <div className="agtabs-confirm is-error" role="alert">
-                    <span>{deleteError}</span>
-                    <button type="button" className="agtab-x" aria-label="关闭提示" onClick={() => setDeleteError(null)}>
-                      ×
-                    </button>
-                  </div>
-                )}
-                <p className="muted agtabs-history-note">
-                  历史保存在当前工作区，点击未打开标签即可加载
-                </p>
-              </div>
+            {isFloating && (
+              <button
+                type="button"
+                className="agtabs-op agtabs-op-close"
+                title="关闭悬浮窗口"
+                aria-label="关闭悬浮窗口"
+                onClick={handleCloseFloatingWindow}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M4 4l8 8M12 4l-8 8"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
             )}
           </div>
         </div>
-      </div>
-      {!histOpen && deleteError && (
-        <div className="agtabs-confirm is-error" role="alert">
-          <span>{deleteError}</span>
-          <button type="button" className="agtab-x" aria-label="关闭提示" onClick={() => setDeleteError(null)}>
-            ×
-          </button>
-        </div>
-      )}
 
-      {showEmpty ? (
-        <div className="agent-empty-state" role="status">
-          <div className="agent-empty-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-          <h2>还没有对话</h2>
-          <p className="muted">直接输入内容发送，或新建对话、从历史会话继续。</p>
-          <div className="agent-empty-actions">
-            <button type="button" className="agent-empty-primary" onClick={() => newAgentSession()}>
-              新建对话
-            </button>
-            <button type="button" onClick={() => setHistOpen(true)}>
-              历史会话
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* B 原型：任务编排坞常驻在标签栏下方，绑定当前会话最新 TaskRun（无任务时自隐藏）。 */}
-          <TaskRunDock />
-          {gateNotice && (
-            <div className={`agent-gate-banner is-${gateNotice.kind}`} role="alert">
-              {gateNotice.kind === "auth" && (
-                <>
-                  <span>登录已失效，请重新认证后继续使用云端模型。</span>
-                  <span className="agent-gate-actions">
-                    <button type="button" className="agent-gate-primary" onClick={() => emitBinderEvent("binder:open-settings", { tab: "account" })}>
-                      登录 / 重新认证
-                    </button>
-                  </span>
-                </>
-              )}
-              {gateNotice.kind === "quota" && (
-                <>
-                  <span>
-                    {gateNotice.code === "ENT_SUBSCRIPTION_SUSPENDED"
-                      ? "当前订阅已暂停，请前往官网账单中心恢复订阅。"
-                      : gateNotice.code === "ENT_NO_SUBSCRIPTION"
-                        ? "当前账号尚未开通可用订阅方案，请前往官网开通订阅。"
-                        : gateNotice.code === "ENT_BYOK_NOT_ALLOWED"
-                          ? "当前订阅方案未开放自备 API Key（BYOK），请升级订阅或切换预设模型。"
-                          : `当前订阅不允许本次调用或额度已耗尽（${gateNotice.code || "GateDenied"}）。`}
-                  </span>
-                  <span className="agent-gate-actions">
-                    <button type="button" onClick={() => emitBinderEvent("binder:open-settings", { tab: "billing" })}>
-                      查看订阅与配额
-                    </button>
-                    <button type="button" onClick={() => void openExternalUrl(accountPortalUrl("billing"))}>
-                      前往官网账单中心
-                    </button>
-                    <button type="button" onClick={() => emitBinderEvent("binder:open-settings", { tab: "models" })}>
-                      配置 BYOK
-                    </button>
-                  </span>
-                </>
-              )}
-              {gateNotice.kind === "network" && (
-                <span>网络或网关不可达，请检查连接后重试；本地写作、预览与导出不受影响。</span>
-              )}
-              <button type="button" className="agent-gate-close" aria-label="关闭门禁提示" onClick={() => setGateNotice(null)}>×</button>
+        {showEmpty ? (
+          <div className="agent-empty-state" role="status">
+            <div className="agent-empty-mark" aria-hidden="true">
+              <span />
+              <span />
+              <span />
             </div>
-          )}
-          <div className="chatpanel-scroll">
-            <MessageList />
+            <h2>{isFloating ? "正在同步会话…" : "还没有对话"}</h2>
+            {!isFloating && (
+              <>
+                <p className="muted">直接输入内容发送，或新建对话、从左侧会话列表继续。</p>
+                <div className="agent-empty-actions">
+                  <button type="button" className="agent-empty-primary" onClick={handleNewSession}>
+                    新建对话
+                  </button>
+                  <button type="button" onClick={() => onOpenSessionsPanel?.()}>
+                    历史会话
+                  </button>
+                </div>
+              </>
+            )}
           </div>
+        ) : (
+          <>
+            {/* B 原型：任务编排坞常驻在标签栏下方，绑定当前会话最新 TaskRun（无任务时自隐藏）。 */}
+            <TaskRunDock />
+            {gateNotice && (
+              <div className={`agent-gate-banner is-${gateNotice.kind}`} role="alert">
+                {gateNotice.kind === "auth" && (
+                  <>
+                    <span>登录已失效，请重新认证后继续使用云端模型。</span>
+                    <span className="agent-gate-actions">
+                      <button type="button" className="agent-gate-primary" onClick={() => handleOpenSettings("account")}>
+                        登录 / 重新认证
+                      </button>
+                    </span>
+                  </>
+                )}
+                {gateNotice.kind === "quota" && (
+                  <>
+                    <span>
+                      {gateNotice.code === "ENT_SUBSCRIPTION_SUSPENDED"
+                        ? "当前订阅已暂停，请前往官网账单中心恢复订阅。"
+                        : gateNotice.code === "ENT_NO_SUBSCRIPTION"
+                          ? "当前账号尚未开通可用订阅方案，请前往官网开通订阅。"
+                          : gateNotice.code === "ENT_BYOK_NOT_ALLOWED"
+                            ? "当前订阅方案未开放自备 API Key（BYOK），请升级订阅或切换预设模型。"
+                            : `当前订阅不允许本次调用或额度已耗尽（${gateNotice.code || "GateDenied"}）。`}
+                    </span>
+                    <span className="agent-gate-actions">
+                      <button type="button" onClick={() => handleOpenSettings("billing")}>
+                        查看订阅与配额
+                      </button>
+                      <button type="button" onClick={() => void openExternalUrl(accountPortalUrl("billing"))}>
+                        前往官网账单中心
+                      </button>
+                      <button type="button" onClick={() => handleOpenSettings("models")}>
+                        配置 BYOK
+                      </button>
+                    </span>
+                  </>
+                )}
+                {gateNotice.kind === "network" && (
+                  <span>网络或网关不可达，请检查连接后重试；本地写作、预览与导出不受影响。</span>
+                )}
+                <button type="button" className="agent-gate-close" aria-label="关闭门禁提示" onClick={() => setGateNotice(null)}>×</button>
+              </div>
+            )}
+            <div className="chatpanel-scroll">
+              <MessageList />
+            </div>
 
-          {/* AG-1.0-DECISION-CARD-01：任务级裁决独立固定区（Composer 上方，待裁决时呈现）。 */}
-          <DecisionBar />
+            {/* AG-1.0-DECISION-CARD-01：任务级裁决独立固定区（Composer 上方，待裁决时呈现）。 */}
+            <DecisionBar />
 
-          {/* diffedit 批量裁决条（PI-AG-UI-01 需求3）：仅在有待裁决/应用中呈现，组件内自隐藏。 */}
-          <DiffAllActionsBar />
-        </>
-      )}
+            {/* diffedit 批量裁决条（PI-AG-UI-01 需求3）：仅在有待裁决/应用中呈现，组件内自隐藏。 */}
+            <DiffAllActionsBar />
+          </>
+        )}
 
-      <QueueDock />
-      <Composer />
-    </div>
+        {!(isFloating && showEmpty) && (
+          <>
+            <QueueDock />
+            <Composer />
+          </>
+        )}
+      </div>
+    </AgentSessionProvider>
   );
 }

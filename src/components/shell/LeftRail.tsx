@@ -14,7 +14,16 @@ import { WorkspaceMenu } from "./WorkspaceMenu";
  */
 
 /** 侧栏面板；pages / outline 是工作区内的同级子视图，不占模块栏。 */
-export type RailPanelId = "files" | "pages" | "outline" | "memory" | "knowledge" | "templates" | "timeline";
+export type RailPanelId =
+  | "files"
+  | "agent"
+  | "pages"
+  | "outline"
+  | "memory"
+  | "knowledge"
+  | "efficiency"
+  | "extensions"
+  | "timeline";
 
 interface RailItem {
   id: RailPanelId;
@@ -25,9 +34,11 @@ interface RailItem {
 
 const RAIL_ITEMS: RailItem[] = [
   { id: "files", glyph: "WS", num: "I·A", label: "工作区" },
-  { id: "memory", glyph: "ME", num: "I·B", label: "记忆库" },
-  { id: "knowledge", glyph: "KN", num: "I·C", label: "知识库" },
-  { id: "templates", glyph: "TM", num: "I·D", label: "模板库" },
+  { id: "agent", glyph: "AG", num: "I·B", label: "Agent" },
+  { id: "memory", glyph: "ME", num: "I·C", label: "记忆库" },
+  { id: "knowledge", glyph: "KN", num: "I·D", label: "知识库" },
+  { id: "efficiency", glyph: "EF", num: "I·E", label: "效率库" },
+  { id: "extensions", glyph: "EX", num: "I·F", label: "拓展" },
 ];
 
 export type WorkbenchPaneId = "side" | "editor" | "agent";
@@ -75,58 +86,9 @@ export function LeftRail({ active, onChange, paneVisibility, onTogglePane, onOpe
         />
       </div>
       {RAIL_ITEMS.map((it) => {
-        const isWorkspace = it.id === "files";
-        const isActive = isWorkspace
+        const isActive = it.id === "files"
           ? active === "files" || active === "pages" || active === "outline"
           : active === it.id;
-        if (isWorkspace) {
-          return (
-            <div
-              key={it.id}
-              className={`rail-ws-group${isActive ? " is-expanded" : ""}`}
-            >
-              <button
-                className={`rail-btn${isActive ? " active" : ""}`}
-                data-ui-target={`nav-${it.id}-btn`}
-                onClick={() => onChange(it.id)}
-                title={it.label}
-                aria-pressed={isActive}
-              >
-                <span className="rail-btn-glyph">{it.glyph}</span>
-                <span className="rail-btn-num">{it.num}</span>
-              </button>
-              {isActive && (
-                <div
-                  className="rail-ws-modes"
-                  role="group"
-                  aria-label="工作台模式"
-                >
-                  <button
-                    type="button"
-                    className="rail-ws-mode active"
-                    data-ui-target="nav-ws-mode-edit"
-                    aria-pressed={true}
-                    title="编辑模式（agent-edit-1.0 · 当前激活）"
-                    onClick={() => {}}
-                  >
-                    编辑
-                  </button>
-                  <button
-                    type="button"
-                    className="rail-ws-mode is-placeholder"
-                    data-ui-target="nav-ws-mode-build"
-                    aria-pressed={false}
-                    aria-disabled="true"
-                    title="构建模式（规划中，暂未开放）"
-                    onClick={(event) => event.preventDefault()}
-                  >
-                    构建
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        }
         return (
           <button
             key={it.id}

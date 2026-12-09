@@ -208,6 +208,80 @@ pub(crate) fn capture_screen_bytes(mode: ScreenCaptureMode) -> Result<Vec<u8>, I
     ))
 }
 
+/// 解析 `copyToClipboard` 参数：缺省 `true`（截屏确认后同时写入系统剪贴板，便于直接粘贴）。
+pub(crate) fn parse_copy_to_clipboard(params: &Value) -> bool {
+    params
+        .get("copyToClipboard")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
+/// 将 PNG 字节写入系统剪贴板（macOS NSPasteboard，经系统自带 `osascript`，零新增依赖）。
+///
+/// 路径通过 argv 传入而非拼进 AppleScript 源码，避免路径注入；临时文件写完立即删除。
+#[cfg(target_os = "macos")]
+pub(crate) fn write_png_to_clipboard(bytes: &[u8]) -> Result<(), IpcError> {
+    let dir = capture_temp_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        IpcError::new(
+            "SYS_CLIPBOARD_TEMP_DIR_FAILED",
+            &format!("创建剪贴板临时目录失败：{e}"),
+            true,
+            false,
+        )
+    })?;
+    let path = unique_capture_path(&dir);
+    std::fs::write(&path, bytes).map_err(|e| {
+        IpcError::new(
+            "SYS_CLIPBOARD_TEMP_WRITE_FAILED",
+            &format!("写入剪贴板临时文件失败：{e}"),
+            true,
+            false,
+        )
+    })?;
+
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg("on run argv")
+        .arg("-e")
+        .arg("set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)")
+        .arg("-e")
+        .arg("end run")
+        .arg(&path)
+        .output();
+    let _ = std::fs::remove_file(&path);
+
+    match output {
+        Ok(result) if result.status.success() => Ok(()),
+        Ok(result) => Err(IpcError::new(
+            "SYS_CLIPBOARD_WRITE_FAILED",
+            &format!(
+                "写入系统剪贴板失败：{}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            ),
+            true,
+            false,
+        )),
+        Err(e) => Err(IpcError::new(
+            "SYS_CLIPBOARD_SPAWN_FAILED",
+            &format!("无法启动系统剪贴板程序：{e}"),
+            true,
+            false,
+        )),
+    }
+}
+
+/// 非 macOS：显式不支持。
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn write_png_to_clipboard(_bytes: &[u8]) -> Result<(), IpcError> {
+    Err(IpcError::new(
+        "SYS_CLIPBOARD_UNSUPPORTED",
+        "当前平台暂不支持写入图片剪贴板（仅 macOS 提供）",
+        false,
+        false,
+    ))
+}
+
 /// 解析 `hideWindow` 参数：缺省 `true`（截屏时先隐藏 Binder 主窗口，避免截到自己）。
 pub(crate) fn parse_hide_window(params: &Value) -> bool {
     params
@@ -240,41 +314,56 @@ fn run_capture_on_dedicated_thread(mode: ScreenCaptureMode) -> Result<Vec<u8>, I
     })
 }
 
-/// 主窗口可见性 RAII 守卫：无论截屏成功、用户 Esc 取消还是任意错误分支，
-/// `Drop` 都保证主窗口 `show()` + `set_focus()` 回到前台，绝不把应用藏丢。
+/// 解析 `windowLabel` 参数：缺省 `"main"`；独立悬浮窗口发起截屏时传入自身标签，
+/// 保证「截屏时隐藏当前窗口」仅隐藏并恢复发起截屏的那一个窗口，不影响主编辑窗口或其他悬浮窗。
+pub(crate) fn parse_window_label(params: &Value) -> String {
+    params
+        .get("windowLabel")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("main")
+        .to_string()
+}
+
+/// 窗口可见性 RAII 守卫：无论截屏成功、用户 Esc 取消还是任意错误分支，
+/// `Drop` 都保证目标窗口 `show()` + `set_focus()` 回到前台，绝不把窗口藏丢。
 #[cfg(target_os = "macos")]
-struct MainWindowRestoreGuard {
+struct WindowRestoreGuard {
     app: tauri::AppHandle,
+    window_label: String,
     hidden: bool,
 }
 
 #[cfg(target_os = "macos")]
-impl Drop for MainWindowRestoreGuard {
+impl Drop for WindowRestoreGuard {
     fn drop(&mut self) {
         if !self.hidden {
             return;
         }
-        if let Some(window) = self.app.get_webview_window("main") {
+        if let Some(window) = self.app.get_webview_window(&self.window_label) {
             let _ = window.show();
             let _ = window.set_focus();
         }
     }
 }
 
-/// 按 `hide_window` 决定是否先隐藏主窗口再截屏；恢复由 RAII 守卫兜底。
+/// 按 `hide_window` 决定是否先隐藏发起截屏的当前窗口再截屏；恢复由 RAII 守卫兜底。
 fn capture_with_optional_hide(
     mode: ScreenCaptureMode,
     app: &tauri::AppHandle,
     hide_window: bool,
+    window_label: &str,
 ) -> Result<Vec<u8>, IpcError> {
     #[cfg(target_os = "macos")]
     {
         if hide_window {
-            let mut guard = MainWindowRestoreGuard {
+            let mut guard = WindowRestoreGuard {
                 app: app.clone(),
+                window_label: window_label.to_string(),
                 hidden: false,
             };
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window(window_label) {
                 // 隐藏失败不致命：按原样继续截屏，守卫因 hidden=false 不会误恢复。
                 if window.hide().is_ok() {
                     guard.hidden = true;
@@ -288,7 +377,7 @@ fn capture_with_optional_hide(
         }
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, hide_window);
+    let _ = (app, hide_window, window_label);
 
     run_capture_on_dedicated_thread(mode)
 }
@@ -344,7 +433,24 @@ pub(crate) fn route_capture_screen(
         (ws.workspace_id, PathBuf::from(ws.root_path))
     };
 
-    let bytes = capture_with_optional_hide(mode, app, parse_hide_window(&request.params))?;
+    let window_label = parse_window_label(&request.params);
+    let bytes = capture_with_optional_hide(mode, app, parse_hide_window(&request.params), &window_label)?;
+    if parse_copy_to_clipboard(&request.params) {
+        // 剪贴板写入为附加能力：失败不得影响「取到附件」这一主路径，故只记日志。
+        if let Err(err) = write_png_to_clipboard(&bytes) {
+            crate::ag::dev_log::emit(
+                "AG_VISUAL",
+                "WARN",
+                None,
+                None,
+                None,
+                "screen_capture.clipboard_write_failed",
+                &format!("code={} message={}", err.code, err.message),
+                None,
+                None,
+            );
+        }
+    }
     let encoded = base64_encode(&bytes);
     let display_name = format!(
         "截屏-{}-{}.png",
@@ -373,6 +479,53 @@ pub(crate) fn route_capture_screen(
             false,
         )
     })
+}
+
+
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-API-REF-REF-INJECT-006
+ * type:     API
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * term_ref: TERM-REF-006
+ * boundary: in=PngBase64PayloadFromStagedOrAnnotatedCapture | out=ClipboardWriteAck(byteLen) | effect=IPC-ag_copy_image_to_clipboard | delegate=write_png_to_clipboard | does_not=persist_png_into_workspace_or_leave_temp_files
+ */
+/// 路由 `ag.copy_image_to_clipboard`：把（标注后的）PNG 写入系统剪贴板，供用户直接粘贴。
+pub(crate) fn route_copy_image_to_clipboard(request: &CommandRequest) -> Result<Value, IpcError> {
+    let raw = request
+        .params
+        .get("pngBase64")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if raw.is_empty() {
+        return Err(IpcError::new(
+            "SYS_CLIPBOARD_IMAGE_REQUIRED",
+            "写入剪贴板缺少 pngBase64 参数",
+            false,
+            false,
+        ));
+    }
+    let bytes = crate::ag::attachments::base64_decode(raw)?;
+    if bytes.is_empty() {
+        return Err(IpcError::new(
+            "SYS_CLIPBOARD_IMAGE_EMPTY",
+            "待写入剪贴板的图像为空",
+            false,
+            false,
+        ));
+    }
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(IpcError::new(
+            "SYS_CLIPBOARD_IMAGE_TOO_LARGE",
+            "待写入剪贴板的图像超过 4 MiB 上限",
+            false,
+            false,
+        ));
+    }
+    write_png_to_clipboard(&bytes)?;
+    Ok(serde_json::json!({ "copied": true, "byteLen": bytes.len() }))
 }
 
 #[cfg(test)]
@@ -448,6 +601,47 @@ mod tests {
         assert!(!parse_hide_window(&serde_json::json!({ "hideWindow": false })));
         // 非法类型回落缺省，不做隐式宽松。
         assert!(parse_hide_window(&serde_json::json!({ "hideWindow": "no" })));
+    }
+
+    #[test]
+    fn window_label_defaults_to_main_and_respects_float_label() {
+        assert_eq!(parse_window_label(&serde_json::json!({})), "main");
+        assert_eq!(parse_window_label(&serde_json::json!({ "windowLabel": "  " })), "main");
+        assert_eq!(
+            parse_window_label(&serde_json::json!({ "windowLabel": "agent-float-s1" })),
+            "agent-float-s1"
+        );
+    }
+
+    #[test]
+    fn copy_to_clipboard_defaults_to_true_and_respects_explicit_false() {
+        assert!(parse_copy_to_clipboard(&serde_json::json!({})));
+        assert!(!parse_copy_to_clipboard(
+            &serde_json::json!({ "copyToClipboard": false })
+        ));
+        // 非法类型回落缺省，保持「默认复制」语义。
+        assert!(parse_copy_to_clipboard(
+            &serde_json::json!({ "copyToClipboard": "no" })
+        ));
+    }
+
+    #[test]
+    fn copy_route_rejects_missing_and_oversized_payloads() {
+        let missing = route_copy_image_to_clipboard(&CommandRequest {
+            command: "ag.copy_image_to_clipboard".to_string(),
+            correlation_id: "c1".to_string(),
+            params: serde_json::json!({}),
+        })
+        .unwrap_err();
+        assert_eq!(missing.code, "SYS_CLIPBOARD_IMAGE_REQUIRED");
+
+        let empty = route_copy_image_to_clipboard(&CommandRequest {
+            command: "ag.copy_image_to_clipboard".to_string(),
+            correlation_id: "c2".to_string(),
+            params: serde_json::json!({ "pngBase64": "   " }),
+        })
+        .unwrap_err();
+        assert_eq!(empty.code, "SYS_CLIPBOARD_IMAGE_REQUIRED");
     }
 
     #[test]

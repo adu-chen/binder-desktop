@@ -3,6 +3,12 @@ import { deStore, resolveProposalBatchCohort, useDeStore } from "../../store/deS
 import { shallowEqual, useAgStoreSelector } from "../../store/agStore";
 import { acceptAllDiffs, rejectAllDiffs } from "../../services/deService";
 import { openDocument, saveHeadlessSession } from "../../services/edService";
+import {
+  selectBoundSession,
+  useAgentWindowMode,
+  useBoundSessionIdOverride,
+} from "../ag/AgentSessionContext";
+import { dispatchFloatAction } from "../../services/agentFloatBridge";
 
 /**
  * DiffAllActionsBar 批量条（参考稿 §6.5 · PI-FE-07 / PI-AG-UI-01）。
@@ -11,10 +17,12 @@ import { openDocument, saveHeadlessSession } from "../../services/edService";
  * 若刚通过全部接受修改了后台未打开文档，提供一次性「保存并打开」提示条，避免用户误以为已落盘。
  */
 export function DiffAllActionsBar() {
+  const boundSessionId = useBoundSessionIdOverride();
+  const isFloating = useAgentWindowMode() === "floating";
   const { diffs, batchState, acceptedBackgroundPaths } = useDeStore();
   const [savingBg, setSavingBg] = useState(false);
   const { activeSessionId, defaultSessionId } = useAgStoreSelector((s) => ({
-    activeSessionId: s.activeSessionId,
+    activeSessionId: selectBoundSession(s, boundSessionId).id,
     defaultSessionId: s.sessions[0]?.id ?? "",
   }), shallowEqual);
   // 严格按会话隔离（无 sessionId 的持久化卡仅归属默认会话，不跨会话泄漏），
@@ -36,6 +44,10 @@ export function DiffAllActionsBar() {
     if (savingBg || acceptedBackgroundPaths.length === 0) return;
     setSavingBg(true);
     try {
+      if (isFloating) {
+        await dispatchFloatAction({ type: "saveAndOpenBackgroundDiffs" });
+        return;
+      }
       const targets = [...acceptedBackgroundPaths];
       const failedPaths: string[] = [];
       let firstSavedPath: string | null = null;
@@ -86,7 +98,15 @@ export function DiffAllActionsBar() {
           >
             {savingBg ? "保存中…" : "保存并打开"}
           </button>
-          <button className="ghost" style={{ whiteSpace: "nowrap" }} disabled={savingBg} onClick={() => deStore.dismissBackgroundSaveNotice()}>
+          <button
+            className="ghost"
+            style={{ whiteSpace: "nowrap" }}
+            disabled={savingBg}
+            onClick={() => {
+              if (isFloating) void dispatchFloatAction({ type: "dismissBackgroundSaveNotice" });
+              else deStore.dismissBackgroundSaveNotice();
+            }}
+          >
             忽略
           </button>
         </div>
@@ -102,8 +122,24 @@ export function DiffAllActionsBar() {
         {pendingCount} 条待裁决{taskCount > 1 ? ` · ${taskCount} 个任务` : ""}
       </span>
       <div className="diffbar-actions">
-        <button className="diffcard-accept" onClick={() => void acceptAllDiffs(activeSessionId)}>全部接受</button>
-        <button className="ghost" onClick={() => void rejectAllDiffs(activeSessionId)}>全部拒绝</button>
+        <button
+          className="diffcard-accept"
+          onClick={() => {
+            if (isFloating) void dispatchFloatAction({ type: "acceptAllDiffs", sessionId: activeSessionId });
+            else void acceptAllDiffs(activeSessionId);
+          }}
+        >
+          全部接受
+        </button>
+        <button
+          className="ghost"
+          onClick={() => {
+            if (isFloating) void dispatchFloatAction({ type: "rejectAllDiffs", sessionId: activeSessionId });
+            else void rejectAllDiffs(activeSessionId);
+          }}
+        >
+          全部拒绝
+        </button>
       </div>
     </div>
   );

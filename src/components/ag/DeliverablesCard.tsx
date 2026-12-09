@@ -2,6 +2,8 @@ import { memo } from "react";
 import type { DeliverableItemView, DeliverablesManifestView } from "../../store/agStore";
 import { tabsStore } from "../../store/tabsStore";
 import { openDocument } from "../../services/edService";
+import { useAgentWindowMode } from "./AgentSessionContext";
+import { dispatchFloatAction } from "../../services/agentFloatBridge";
 
 const KIND_LABELS: Record<string, string> = {
   document: "文档",
@@ -83,9 +85,16 @@ export const DeliverablesCard = memo(function DeliverablesCard({
   manifest: DeliverablesManifestView;
   onOpenFile?: (relPath: string) => void;
 }) {
+  const isFloating = useAgentWindowMode() === "floating";
   const handleOpen = (relPath: string) => {
     if (onOpenFile) {
       onOpenFile(relPath);
+      return;
+    }
+    if (isFloating) {
+      void dispatchFloatAction({ type: "openDocument", relPath }).catch((error) => {
+        console.error("[ag-deliverables] float openDocument failed", relPath, error);
+      });
       return;
     }
     tabsStore.openDoc(relPath);
