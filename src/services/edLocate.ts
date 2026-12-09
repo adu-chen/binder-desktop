@@ -588,15 +588,6 @@ export function setActiveDocumentContent(
   }
 }
 
-/**
- * @GOV
- * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-007
- * type:     QUERY
- * chain:    ED-EDIT
- * rules:    BR-ED-DATA-004
- * term_ref: TERM-ED-004, TERM-ED-005
- * boundary: in=editorSelectionState | out=SelectionRefOrCursorRef(blockIdWithInBlockPlainTextOffsets)
- */
 /// 字符锚/选区引用查询守则（BR-ED-DATA-004）：偏移在块内纯文本平面（跨格式统一）；按需查询非常驻
 /// 投影；锚有效期=编辑会话内（重开必换锚）；无实例/折叠选区/无 blockId → null 或 DOM 块级回落，
 /// 不产生错位锚。定位失败（块删除/偏移越界）回 anchor_lost 明确信号（locateBlock），不静默错位。

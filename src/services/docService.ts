@@ -275,14 +275,6 @@ function stableRelativeMediaRef(src: string): string | null {
   return parts.filter((part) => part !== ".").join("/");
 }
 
-/**
- * @GOV
- * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-006
- * type:     RB
- * chain:    ED-EDIT
- * rules:    BR-ED-DATA-003
- * boundary: in=editChainHtmlWithRelativeMediaSrc | out=htmlWithAssetProtocolUrls(backendAuthorizedPerFileReadOnly)
- */
 /// 图文呈现守则（BR-ED-DATA-003）：docx 编辑链 extract-media 把图片解到后端工作目录，HTML 内为相对
 /// `media/…` 路径，webview 无法直接解析。将相对 <img src> 改写为 asset 协议 URL（convertFileSrc）供只读
 /// 呈现——媒体文件由后端逐文件授权入 asset scope（X-FORBID-004 守界后端把关），前端只改呈现地址、

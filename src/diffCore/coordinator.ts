@@ -107,15 +107,6 @@ export function computeDiffOverlapDescriptor(diff: DiffView): DiffOverlapDescrip
 }
 
 /**
- * @GOV
- * codes:    BR-DE-DATA-003-QUERY-DE-DE-DIFF-003
- * type:     QUERY
- * chain:    DE-DIFF
- * rules:    BR-DE-DATA-003
- * term_ref: TERM-DE-001, TERM-DE-003
- * boundary: in=CandidateDiffViewTargetKeysAndFullReplaceFlag | out=DiffOverlapAnalysis(disjointOrPartialResidualOrFullSuperseded) | does_not=mutate_document_or_call_ipc | consumer=BR-DE-DATA-003
- */
-/**
  * 精细重叠分析（Wave 2 · F1）：
  * - `disjoint`：目标完全不相交，前卡不受影响；
  * - `partial`：仅局部目标相交且前卡仍有未覆盖残余目标（`residualKeys.length > 0`），

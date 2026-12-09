@@ -75,8 +75,8 @@
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "已落地 P0 工具：governance:scan（只读分类）、governance:annotate（安全插入+回滚）、审计 adjacency 警告。",
-    "已修复 Pagination.ts 错位块（getPaginationPageCount 现已标注）。",
-    "存量 13 个脱钩块待处理（见审计 @GOV block adjacency）。"
+    "已合并 10 处双块（保留行为一致的一块并移至注释之后，删除冗余块），@GOV 块 1231→1221。",
+    "审计 adjacency 警告归零（检查已收窄为只针对会被负空间扫描的导出）。",
+    "剩余 3 条常量块不再计为脱钩（不属于可执行导出扫描范围）。"
   ]
 }

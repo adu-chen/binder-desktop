@@ -31,14 +31,6 @@ function textOnly(content: { forEach(f: (node: { isText: boolean }) => void): vo
 }
 
 /**
- * @GOV
- * codes: BR-ED-DATA-003-RB-ED-ED-EDIT-041
- * type: RB
- * chain: ED-EDIT
- * rules: BR-ED-DATA-003
- * boundary: in=proseMirrorTransaction | out=singleTopLevelInlineEditIndexOrNull | does_not=mutate_proseMirror_document
- */
-/**
  * Top-level index of the sole paragraph/heading whose inline text a transaction edited,
  * or null when the change is structural (block insert/remove, split, attr change,
  * non-text inline nodes, or multi-block edit).

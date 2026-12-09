@@ -1528,14 +1528,6 @@ export function isHeadlessEditablePath(relPath: string): boolean {
   return Boolean(findHeadlessAdapterForPath(relPath));
 }
 
-/**
- * @GOV
- * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310
- * type:     EFFECT
- * chain:    ED-EDIT, DE-DIFF
- * rules:    BR-CORE-STATE-001, BR-ED-DATA-003
- * boundary: in=UnopenedEditableDocRelPath | out=HeadlessLogicalStateSnapshot(noUiTabCreated) | does_not=activate_tab_or_write_disk
- */
 /** 为未打开的可编辑文档按需建立无头 LogicalState（Headless LogicalSession）。
  *  带单飞去重与工作区切换守卫：
  *  - 原生 .docx（is_bdocx=false）走方案 B：若磁盘已有同目录 *.draft.docx 则复用，否则仅在内存中读取原件字节
@@ -1544,11 +1536,11 @@ export function isHeadlessEditablePath(relPath: string): boolean {
  *  - MD/TXT/HTML 以 contentFormat=text 承载无损文本逻辑态（打开 UI Tab 时再按需升为 WYSIWYG）。 */
 /**
  * @GOV
- * codes:    BR-CORE-STATE-001-RB-ED-ED-EDIT-349
- * type:     RB
- * chain:    ED-EDIT
- * rules:    BR-CORE-STATE-001
- * boundary: in=DocumentRelPath | out=OpenDocSnapshotOrNull | does_not=createDirtySessionForExistingDoc
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310
+ * type:     EFFECT
+ * chain:    ED-EDIT, DE-DIFF
+ * rules:    BR-CORE-STATE-001, BR-ED-DATA-003
+ * boundary: in=UnopenedEditableDocRelPath | out=HeadlessLogicalStateSnapshot(noUiTabCreated) | does_not=activate_tab_or_write_disk
  */
 export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot | null> {
   // 原生 .docx：映射到同目录 *.draft.docx；若磁盘已存在该草稿则复用既有草稿，否则在内存派生未落盘无头草稿

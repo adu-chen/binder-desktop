@@ -52,15 +52,6 @@ function formatDate(timestamp: number): string {
 }
 
 /**
- * @GOV
- * codes:    BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955
- * type:     API
- * chain:    AST-MEMORY
- * rules:    BR-SYS-DATA-007, BR-AST-DATA-003, BR-AST-DATA-004
- * term_ref: TERM-AST-002, TERM-AST-003
- * boundary: in=ActiveWorkspace | out=MemoryManagementUi(projectAndUserSections,crudToggleSearch) | does_not=autoWriteOrLeakProjectFactsIntoUserScope
- */
-/**
  * 记忆库面板（AST-MEM-UI-01 / AST-MEM-USER-01）：
  * - 本项目：workspace 隔离，可新建/编辑/启停/删除/显式引用；
  * - 所有项目：本机全局用户级偏好，仅 preference/style；

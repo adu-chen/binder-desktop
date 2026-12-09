@@ -757,7 +757,7 @@ addCheck({ name: 'legacy line @GOV absent', status: filesWithLineGov.length === 
 const govBlocks = sourceFiles.flatMap(parseGovBlocks);
 
 // ── @GOV 块相邻性（警告级）：块与其后第一个导出声明的距离 >5 行即视为脱钩 ──
-const EXPORT_DECL_RE = /^\s*export\s+(?:async\s+)?(?:function|const|class|interface|type)\s+([A-Za-z0-9_]+)/;
+const EXPORT_DECL_RE = /^\s*export\s+(?:default\s+)?(?:async\s+)?function\s+(\w+)|^\s*export\s+(?:default\s+)?(?:abstract\s+)?class\s+(\w+)|^\s*export\s+const\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]*?)?=>|[A-Za-z_$][\w$]*\s*=>)/;
 const detachedGovBlocks = [];
 for (const file of sourceFiles.filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))) {
   const lines = readText(file).split('\n');
@@ -769,7 +769,7 @@ for (const file of sourceFiles.filter((f) => f.endsWith('.ts') || f.endsWith('.t
     let decl = null;
     for (let k = end + 1; k < Math.min(lines.length, end + 40); k++) {
       const match = EXPORT_DECL_RE.exec(lines[k]);
-      if (match) { decl = { name: match[1], line: k + 1 }; break; }
+      if (match) { decl = { name: match[1] ?? match[2] ?? match[3], line: k + 1 }; break; }
       const t = lines[k].trim();
       if (t && !/^(\/\/|\*|\/\*|@)/.test(t) && !t.startsWith('*/')) break;
     }

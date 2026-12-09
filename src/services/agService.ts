@@ -1705,15 +1705,6 @@ function enqueueTurnSave(
 const retryRequests = registerWorkspaceCollection(new Set<string>());
 
 /**
- * @GOV
- * codes:    BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035
- * type:     EFFECT
- * chain:    AG-TURN
- * rules:    BR-AG-OBS-001, BR-SYS-STATE-007, BR-AG-STATE-001
- * term_ref: TERM-AG-001
- * boundary: in=UserPromptOrClarificationForCurrentSessionAndOrderedSafeTurnEvents | out=NewOrSameIdentityAgentTurnInvocationAndMessageProjection | effect=memory,IPC-ag_start_turn | consumer=BR-AG-STATE-001,BR-AG-OBS-001,BR-SYS-STATE-007| does_not=cancelClarifyingTurnCreateNewTurnIdForClarificationOrCrossSessionResume
- */
-/**
  * 发起对话回合：`ag_start_turn`（async + Channel）→ 真实流式 `AgTurnEvent` 投影到 agStore。
  * 多标签会话（PI-AG-UI-01）：回合归属发起时的活动会话（sessionId 闭包定位），流式期间切换标签
  * 不串会话。需先启动 cloud/dev-gateway（localhost:8787）并配置 provider 密钥；否则回
@@ -1721,11 +1712,12 @@ const retryRequests = registerWorkspaceCollection(new Set<string>());
  */
 /**
  * @GOV
- * codes:    BR-AG-STATE-001-RB-AG-AG-TURN-112
- * type:     RB
+ * codes:    BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035
+ * type:     EFFECT
  * chain:    AG-TURN
- * rules:    BR-AG-STATE-001
- * boundary: in=UserPromptAndTurnOptions | out=DispatchedAgentTurn | does_not=allowDuplicateRetryTurn | consumer=BR-AG-STATE-001
+ * rules:    BR-AG-OBS-001, BR-SYS-STATE-007, BR-AG-STATE-001
+ * term_ref: TERM-AG-001
+ * boundary: in=UserPromptOrClarificationForCurrentSessionAndOrderedSafeTurnEvents | out=NewOrSameIdentityAgentTurnInvocationAndMessageProjection | effect=memory,IPC-ag_start_turn | consumer=BR-AG-STATE-001,BR-AG-OBS-001,BR-SYS-STATE-007| does_not=cancelClarifyingTurnCreateNewTurnIdForClarificationOrCrossSessionResume
  */
 export async function startTurn(
   prompt: string,

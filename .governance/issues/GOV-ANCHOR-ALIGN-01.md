@@ -272,6 +272,28 @@ services 小件 + components/ed 尾，共 11 条：
 4. **审计新增 `@GOV block adjacency` 警告**：块与其后第一个导出声明的距离 >5 行即计入
    `warnings`（不阻断），当前存量 **13** 个。
 
+## 3.17 双块合并（P0.5，已交付 2026-12-09）
+
+对 adjacency 警告暴露的 13 处逐一核对，发现 **13/13 都是「同一符号两块」**：
+存量块被文档注释挤开 + 本会话又新增了一块。按「以函数实际行为为准」合并 10 处
+（另 3 处为模块常量块，不属于可执行导出扫描范围，adjacency 检查已收窄后不再误报）：
+
+| 符号 | 保留 | 删除 | 理由 |
+|---|---|---|---|
+| `PptxEditor` | 存量 RB-122（移至注释后） | 新增 RB-350 | 同规则同类型，保留存量 |
+| `singleInlineEditIndex` | 新增 QUERY-376 | 存量 RB-041 | 纯事务查询 → QUERY |
+| `collectDiffInsertedBlockIds` | 新增 UTIL-083 | 存量 API-020 | 纯函数 → UTIL |
+| `MemoryPanel` | 新增 RB-028 | 存量 API-956 | 组件编排 → RB |
+| `analyzeDiffOverlap` | 新增 QUERY-004 | 存量 QUERY-003 | 同类型去重 |
+| `startTurn` | 存量 EFFECT-035（移至注释后） | 新增 RB-112 | 回合发起有副作用 → EFFECT，且存量带 term_ref/consumer |
+| `acceptDiff` | 存量 API-001（移至注释后） | 新增 EFFECT-010 | IPC + 状态转移边界 → API，存量绑 3 条规则 |
+| `rewriteMediaSrc` | 新增 UTIL-054 | 存量 RB-006 | 纯字符串改写 → UTIL |
+| `getCursorRef` | 新增 QUERY-379 | 存量 QUERY-007 | 同类型去重 |
+| `ensureHeadlessSession` | 存量 EFFECT-310（移至注释后） | 新增 RB-349 | 建/开会话有副作用 → EFFECT |
+
+结果：`@GOV` 块 1231 → **1221**；`unannotated` 保持 **1123**（无回归）；
+audit `@GOV block adjacency` 警告 **13 → 0**。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

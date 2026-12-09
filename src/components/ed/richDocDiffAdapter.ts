@@ -6,15 +6,6 @@ import { toGreenReview, type DiffView } from "../../store/deStore";
 import { revealBlock } from "../../services/edLocate";
 import type { GreenReviewValue } from "./extensions/DiffDecorationExtension";
 
-/**
- * @GOV
- * codes:    BR-ED-STATE-002-API-ED-ED-DECOR-020, BR-DE-DATA-001-API-ED-ED-DECOR-020
- * type:     API
- * chain:    ED-DECOR, DE-DIFF
- * rules:    BR-ED-STATE-002, BR-DE-DATA-001
- * term_ref: TERM-ED-003, TERM-DE-001
- * boundary: in=ActiveTiptapEditorAndPendingDiffCollection | out=RichDocDiffHostAdapterAndGreenReviewMap | does_not=write_disk_or_adjudicate_diff
- */
 
 /**
  * 收集单张 DiffCard 待插入/拆分出的目标块 ID（用于重载恢复时检测预览是否已应用，防重复插入）。

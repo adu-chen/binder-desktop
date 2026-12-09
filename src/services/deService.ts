@@ -834,14 +834,6 @@ export async function generateSampleDiff(): Promise<void> {
   }
 }
 
-/**
- * @GOV
- * codes:    BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001
- * type:     API
- * chain:    DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY
- * rules:    BR-CORE-STATE-001, BR-CORE-STATE-002, BR-CORE-STATE-003
- * boundary: in=UserDiffCardAccept | out=LogicalStateLifecycleOnlyOrBackgroundAtomicDiskApply
- */
 /** 接受单条：已应用到打开编辑器的草稿 diff 只确认裁决态，不再触发 WS apply；保存由普通 ⌘S/save 链落盘。
  * 无 LogicalState 的后台 diff 才保留 de.accept_diff→ws.apply_diff 路径；BDocx 必须先进入编辑器草稿。
  *
@@ -852,11 +844,11 @@ export async function generateSampleDiff(): Promise<void> {
  */
 /**
  * @GOV
- * codes:    BR-CORE-STATE-001-EFFECT-DE-DE-DIFF-010
- * type:     EFFECT
- * chain:    DE-DIFF
- * rules:    BR-CORE-STATE-001
- * boundary: in=DiffIdAndProposalBatchState | out=AcceptedDiffStateTransition | effect=store | does_not=bypassProposalBatchGate
+ * codes:    BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001
+ * type:     API
+ * chain:    DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY
+ * rules:    BR-CORE-STATE-001, BR-CORE-STATE-002, BR-CORE-STATE-003
+ * boundary: in=UserDiffCardAccept | out=LogicalStateLifecycleOnlyOrBackgroundAtomicDiskApply
  */
 export async function acceptDiff(diffId: string): Promise<void> {
   const scope = captureWorkspaceScope();
