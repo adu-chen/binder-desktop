@@ -6,6 +6,14 @@ import type { CellBorder, CellBorders, CellMargins, TableBorders } from "../../.
 
 type BorderSideSpec = CellBorder | undefined;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-419
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=OoxmlBorderSpec | out=CssBorderValue | does_not=own_decision
+ */
 export function borderSpecToCss(spec: BorderSideSpec): string | null {
   if (!spec || !spec.style) return null;
   const rawStyle = spec.style.toLowerCase();

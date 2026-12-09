@@ -62,6 +62,14 @@ export function inspectHtmlEnvelope(source: string): HtmlEnvelopeDiagnostics {
  * 按既有信封策略归一化待落盘源码（BOM / 主换行 / 尾换行）。
  * 无损编辑只在显式保存路径调用，不参与每次事务提交。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-530
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceAndEnvelope | out=AppliedHtmlEnvelope | effect=memory | does_not=own_db_truth
+ */
 export function applyHtmlEnvelope(source: string, envelope: HtmlEnvelope): string {
   let next = source;
   if (next.charCodeAt(0) === 0xfeff) next = next.slice(1);
@@ -90,6 +98,14 @@ export interface HtmlStructureDiagnostics {
 /**
  * 轻量结构体检：不使用 `sourceCodeLocationInfo`，只收集 parse5 解析错误与
  * `</html>` 截断信号，作为事务的**非阻断**告警回传。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-QUERY-ED-ED-EDIT-468
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceText | out=HtmlStructureReport | does_not=own_db_truth
  */
 export function inspectHtmlStructure(source: string): HtmlStructureDiagnostics {
   const messages: string[] = [];

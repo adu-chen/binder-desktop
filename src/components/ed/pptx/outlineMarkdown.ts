@@ -19,6 +19,14 @@ export interface OutlinePageDraft {
 const TITLE_RE = /^\s{0,3}#{1,6}(?:\s+(.*?))?\s*$/;
 const BULLET_RE = /^\s{0,6}[-*+]\s+(.+?)\s*$/;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-414
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=OutlineMarkdownText | out=OutlineMarkdownModel | does_not=own_decision
+ */
 export function parseOutlineMarkdown(markdown: string): OutlinePageDraft[] {
   const pages: OutlinePageDraft[] = [];
   let current: OutlinePageDraft | null = null;
@@ -47,6 +55,14 @@ export function parseOutlineMarkdown(markdown: string): OutlinePageDraft[] {
   return pages.filter((page) => page.title.trim().length > 0);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-415
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=OutlineMarkdownModel | out=OutlineSlidesOp | does_not=own_decision
+ */
 export function buildOutlineSlidesOp(
   pages: readonly OutlinePageDraft[],
   insertAfterSlidePart?: string,

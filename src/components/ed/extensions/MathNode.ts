@@ -7,6 +7,14 @@ import { renderKatexHtml } from "../../../documentLayout/formula";
 
 export const MATH_CLIPBOARD_MIME = "application/x-latex";
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-420
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MathNodeAttrs | out=MathClipboardText | does_not=own_decision
+ */
 export function mathClipboardText(latex: string, display: "inline" | "block"): string {
   return display === "block" ? "\\[ " + latex + " \\]" : "\\( " + latex + " \\)";
 }

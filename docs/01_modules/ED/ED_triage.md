@@ -3082,3 +3082,139 @@ codes: UTIL-ED-ED-EDIT-409
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-410
+文件: src/components/ed/pptx/types.ts
+分类: VALID_EMPTY
+原因: pxToEmu 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-411
+文件: src/components/ed/pptx/types.ts
+分类: VALID_EMPTY
+原因: objectKey 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-412
+文件: src/components/ed/pptx/aiPrompts.ts
+分类: VALID_EMPTY
+原因: buildInlineRewritePrompt 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-413
+文件: src/components/ed/pptx/aiPrompts.ts
+分类: VALID_EMPTY
+原因: buildOutlineAiPrompt 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-414
+文件: src/components/ed/pptx/outlineMarkdown.ts
+分类: VALID_EMPTY
+原因: parseOutlineMarkdown 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-415
+文件: src/components/ed/pptx/outlineMarkdown.ts
+分类: VALID_EMPTY
+原因: buildOutlineSlidesOp 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-416
+文件: src/components/ed/pptx/elementMatch.ts
+分类: VALID_EMPTY
+原因: findMatchingSlideElement 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-417
+文件: src/components/ed/pptx/incrementalPreview.ts
+分类: VALID_EMPTY
+原因: mergeIncrementalPreviewDeck 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-418
+文件: src/docxUde/fingerprint.ts
+分类: VALID_EMPTY
+原因: computeDocContentHash 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-419
+文件: src/components/ed/extensions/OoxmlNativeAttrsExtension.ts
+分类: VALID_EMPTY
+原因: borderSpecToCss 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-420
+文件: src/components/ed/extensions/MathNode.ts
+分类: VALID_EMPTY
+原因: mathClipboardText 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-421
+文件: src/components/ed/extensions/paginationFastPath.ts
+分类: VALID_EMPTY
+原因: canSkipSingleBlockRepagination 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-422
+文件: src/components/ed/insertGalleryPresets.ts
+分类: VALID_EMPTY
+原因: stripPageNumberTokens 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-423
+文件: src/components/ed/unsavedChangesModel.ts
+分类: VALID_EMPTY
+原因: computeAddedRanges 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-424
+文件: src/components/ed/sheet/ribbon/types.ts
+分类: VALID_EMPTY
+原因: adjustDecimalFormat 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-425
+文件: src/htmlUde/officePresets.ts
+分类: VALID_EMPTY
+原因: buildHtmlDocumentSkeleton 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-426
+文件: src/htmlUde/officePresets.ts
+分类: VALID_EMPTY
+原因: extractHtmlSlideSections 为纯计算/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

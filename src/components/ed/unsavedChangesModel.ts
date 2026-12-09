@@ -51,6 +51,14 @@ export interface UnsavedChangesController {
  * 计算 `before -> after` 中真正新增或改写的字符区间（合并相邻片段）。
  * 先剥离公共前后缀以实现常见编辑 O(n) 极速计算，再对中间差异段做轻量 LCS 精确提取新增片段。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-423
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocSnapshots | out=AddedRangeList | does_not=own_decision
+ */
 export function computeAddedRanges(before: string, after: string): TextAddedRange[] {
   if (after === before || after.length === 0) return [];
   if (before.length === 0) return [{ start: 0, end: after.length }];

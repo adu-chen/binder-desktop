@@ -19,6 +19,14 @@ function excerpt(text: string | null | undefined, limit = 320): string {
   return value.length > limit ? `${value.slice(0, limit)}…` : value;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-412
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RewritePromptInput | out=InlineRewritePrompt | does_not=own_decision
+ */
 export function buildInlineRewritePrompt(args: {
   relPath: string;
   scope: PptxAiScope;
@@ -51,6 +59,14 @@ export function buildInlineRewritePrompt(args: {
   return lines.join("\n");
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-413
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=OutlinePromptInput | out=OutlineAiPrompt | does_not=own_decision
+ */
 export function buildOutlineAiPrompt(args: {
   relPath: string;
   topic: string;

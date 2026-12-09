@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:20:49.295Z -->
+<!-- 最后生成时间：2026-12-09T19:21:42.682Z -->
 
 ### 模块编码表
 
@@ -2027,8 +2027,10 @@
 | BR-ED-DATA-009-DATA-ED-ED-EDIT-026 | DATA | BR-ED-DATA-009 term_ref: TERM-ED-009 | src/components/ed/extensions/EmbeddedComponent.ts | 34 | - |
 | UTIL-ED-ED-EDIT-395 | UTIL | [] | src/components/ed/extensions/FontSize.ts | 14 | - |
 | UTIL-ED-ED-EDIT-396 | UTIL | [] | src/components/ed/extensions/FontSize.ts | 39 | - |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 | - |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 | - |
+| UTIL-ED-ED-EDIT-420 | UTIL | [] | src/components/ed/extensions/MathNode.ts | 11 | - |
+| UTIL-ED-ED-EDIT-419 | UTIL | [] | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 10 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 92 | - |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 230 | - |
 | UTIL-ED-ED-EDIT-156 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 126 | - |
 | UTIL-ED-ED-EDIT-157 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 174 | - |
 | UTIL-ED-ED-EDIT-158 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 196 | - |
@@ -2080,6 +2082,7 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-452 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/TocBlock.ts | 122 | - |
 | BR-ED-DATA-003-API-ED-ED-EDIT-365 | API | BR-ED-DATA-003 | src/components/ed/extensions/TocBlock.ts | 141 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 39 | - |
+| UTIL-ED-ED-EDIT-421 | UTIL | [] | src/components/ed/extensions/paginationFastPath.ts | 85 | - |
 | UTIL-ED-ED-EDIT-191 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 44 | - |
 | UTIL-ED-ED-EDIT-192 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 87 | - |
 | UTIL-ED-ED-EDIT-193 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 113 | - |
@@ -2120,6 +2123,7 @@
 | UTIL-ED-ED-EDIT-218 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 336 | - |
 | UTIL-ED-ED-EDIT-219 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 354 | - |
 | UTIL-ED-ED-EDIT-220 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 369 | - |
+| UTIL-ED-ED-EDIT-422 | UTIL | [] | src/components/ed/insertGalleryPresets.ts | 1125 | - |
 | UTIL-ED-ED-EDIT-281 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 110 | - |
 | UTIL-ED-ED-EDIT-282 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 140 | - |
 | UTIL-ED-ED-EDIT-283 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 157 | - |
@@ -2164,6 +2168,8 @@
 | UTIL-ED-ED-EDIT-230 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 465 | - |
 | UTIL-ED-ED-EDIT-231 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 483 | - |
 | BR-ED-DATA-017-RB-ED-ED-EDIT-360 | RB | BR-ED-DATA-017 | src/components/ed/pptx/SlideshowOverlay.tsx | 552 | - |
+| UTIL-ED-ED-EDIT-412 | UTIL | [] | src/components/ed/pptx/aiPrompts.ts | 23 | - |
+| UTIL-ED-ED-EDIT-413 | UTIL | [] | src/components/ed/pptx/aiPrompts.ts | 63 | - |
 | UTIL-ED-ED-EDIT-201 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 26 | - |
 | UTIL-ED-ED-EDIT-202 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 82 | - |
 | UTIL-ED-ED-EDIT-203 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 166 | - |
@@ -2174,6 +2180,10 @@
 | UTIL-ED-ED-EDIT-208 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 305 | - |
 | UTIL-ED-ED-EDIT-209 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 338 | - |
 | UTIL-ED-ED-EDIT-210 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 365 | - |
+| UTIL-ED-ED-EDIT-416 | UTIL | [] | src/components/ed/pptx/elementMatch.ts | 39 | - |
+| UTIL-ED-ED-EDIT-417 | UTIL | [] | src/components/ed/pptx/incrementalPreview.ts | 22 | - |
+| UTIL-ED-ED-EDIT-414 | UTIL | [] | src/components/ed/pptx/outlineMarkdown.ts | 23 | - |
+| UTIL-ED-ED-EDIT-415 | UTIL | [] | src/components/ed/pptx/outlineMarkdown.ts | 59 | - |
 | UTIL-ED-ED-EDIT-169 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 32 | - |
 | UTIL-ED-ED-EDIT-170 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 75 | - |
 | UTIL-ED-ED-EDIT-171 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 105 | - |
@@ -2198,6 +2208,8 @@
 | UTIL-ED-ED-EDIT-292 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 205 | - |
 | UTIL-ED-ED-EDIT-293 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 234 | - |
 | UTIL-ED-ED-EDIT-294 | UTIL | [] | src/components/ed/pptx/textEditMath.ts | 291 | - |
+| UTIL-ED-ED-EDIT-410 | UTIL | [] | src/components/ed/pptx/types.ts | 6 | - |
+| UTIL-ED-ED-EDIT-411 | UTIL | [] | src/components/ed/pptx/types.ts | 18 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-101 | EFFECT | BR-ED-DATA-003 | src/components/ed/printLinks.ts | 18 | - |
 | UTIL-ED-ED-EDIT-083 | UTIL | [] | src/components/ed/richDocDiffAdapter.ts | 15 | - |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-340 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetClipboard.ts | 36 | - |
@@ -2209,10 +2221,12 @@
 | UTIL-ED-ED-SHEET-340 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 124 | - |
 | UTIL-ED-ED-SHEET-341 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 144 | - |
 | UTIL-ED-ED-SHEET-342 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 201 | - |
+| UTIL-ED-ED-EDIT-424 | UTIL | [] | src/components/ed/sheet/ribbon/types.ts | 80 | - |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-374 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 63 | - |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-375 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 102 | - |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-376 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 126 | - |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-377 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 264 | - |
+| UTIL-ED-ED-EDIT-423 | UTIL | [] | src/components/ed/unsavedChangesModel.ts | 55 | - |
 | UTIL-ED-ED-EDIT-350 | UTIL | [] | src/components/ed/zoom.ts | 12 | - |
 | UTIL-ED-ED-EDIT-351 | UTIL | [] | src/components/ed/zoom.ts | 27 | - |
 | UTIL-ED-ED-EDIT-352 | UTIL | [] | src/components/ed/zoom.ts | 40 | - |
@@ -2382,7 +2396,9 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-143, BR-CORE-STATE-001-DATA-ED-ED-EDIT-143 | DATA | BR-ED-DATA-001, BR-CORE-STATE-001 | src/docxUde/fingerprint.ts | 5 | - |
 | UTIL-ED-ED-EDIT-068 | UTIL | [] | src/docxUde/fingerprint.ts | 24 | - |
 | UTIL-ED-ED-EDIT-089 | UTIL | [] | src/docxUde/fingerprint.ts | 45 | - |
+| UTIL-ED-ED-EDIT-418 | UTIL | [] | src/docxUde/fingerprint.ts | 93 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | BR-ED-DATA-003, BR-DOC-DATA-002 | src/docxUde/linter.ts | 7 | - |
+| BR-ED-DATA-001-QUERY-ED-ED-EDIT-467 | QUERY | BR-ED-DATA-001 | src/docxUde/linter.ts | 54 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-141, BR-ED-DATA-003-DATA-ED-ED-EDIT-141 | DATA | BR-ED-DATA-001, BR-ED-DATA-003 | src/docxUde/projector.ts | 9 | - |
 | UTIL-ED-ED-EDIT-387 | UTIL | [] | src/docxUde/projector.ts | 106 | - |
 | UTIL-ED-ED-EDIT-388 | UTIL | [] | src/docxUde/projector.ts | 161 | - |
@@ -2420,6 +2436,8 @@
 | BR-ED-DATA-010-RB-ED-ED-EDIT-355 | RB | BR-ED-DATA-010 | src/htmlUde/codePane.tsx | 41 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-172 | DATA | BR-ED-DATA-010 | src/htmlUde/envelope.ts | 6 | - |
 | UTIL-ED-ED-EDIT-075 | UTIL | [] | src/htmlUde/envelope.ts | 31 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-530 | EFFECT | BR-ED-DATA-010 | src/htmlUde/envelope.ts | 66 | - |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-468 | QUERY | BR-ED-DATA-010 | src/htmlUde/envelope.ts | 103 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-165 | DATA | BR-ED-DATA-010 | src/htmlUde/index.ts | 2 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | BR-ED-DATA-010, BR-PRV-DATA-004 | src/htmlUde/inspectorRuntime.ts | 16 | PRV-VIEW |
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-438 | QUERY | BR-ED-DATA-010 | src/htmlUde/inspectorRuntime.ts | 453 | - |
@@ -2430,6 +2448,8 @@
 | UTIL-ED-ED-EDIT-325 | UTIL | [] | src/htmlUde/inspectorRuntime.ts | 779 | - |
 | BR-ED-DATA-010-API-ED-ED-EDIT-361 | API | BR-ED-DATA-010 | src/htmlUde/inspectorRuntime.ts | 837 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-169 | DATA | BR-ED-DATA-010 | src/htmlUde/officePresets.ts | 5 | - |
+| UTIL-ED-ED-EDIT-425 | UTIL | [] | src/htmlUde/officePresets.ts | 157 | - |
+| UTIL-ED-ED-EDIT-426 | UTIL | [] | src/htmlUde/officePresets.ts | 270 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/ops.ts | 17 | - |
 | UTIL-ED-ED-EDIT-076 | UTIL | [] | src/htmlUde/ops.ts | 42 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-162 | DATA | BR-ED-DATA-010 | src/htmlUde/parseMap.ts | 5 | - |
@@ -4829,6 +4849,7 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-152, BR-AG-DATA-018-DATA-ED-ED-EDIT-152 | DATA | ED-EDIT, AG-TOOL | src/docxUde/catalogRegistry.ts | 7 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-133 | DATA | ED-EDIT | src/docxUde/charIndexMap.ts | 14 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-143, BR-CORE-STATE-001-DATA-ED-ED-EDIT-143 | DATA | ED-EDIT | src/docxUde/fingerprint.ts | 5 |
+| BR-ED-DATA-001-QUERY-ED-ED-EDIT-467 | QUERY | ED-EDIT | src/docxUde/linter.ts | 54 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-141, BR-ED-DATA-003-DATA-ED-ED-EDIT-141 | DATA | ED-EDIT | src/docxUde/projector.ts | 9 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-140, BR-ED-DATA-003-DATA-ED-ED-EDIT-140 | DATA | ED-EDIT | src/docxUde/queryEngine.ts | 8 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-144, BR-ED-DATA-003-DATA-ED-ED-EDIT-144 | DATA | ED-EDIT | src/docxUde/schema.ts | 7 |
@@ -4889,8 +4910,8 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-313, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-313 | EFFECT | ED-EDIT, DE-DIFF | src/components/ed/ReviewDocks.tsx | 11 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096 | RB | ED-EDIT | src/components/ed/edCommands.ts | 340 |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 92 |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 230 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-384 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 416 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 435 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 452 |
@@ -5148,7 +5169,7 @@
 | BR-ED-DATA-007-QUERY-ED-ED-EDIT-453 | QUERY | ED-EDIT | src/components/ed/ObjectPropertiesPanel.tsx | 160 |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-500 | EFFECT | ED-EDIT | src/components/ed/ObjectPropertiesPanel.tsx | 188 |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-363 | RB | ED-EDIT | src/components/ed/ObjectPropertiesPanel.tsx | 258 |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 230 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1515 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-137, BR-ED-DATA-007-DATA-ED-ED-EDIT-137 | DATA | ED-EDIT | src/docxUde/styleCascade.ts | 5 |
@@ -5228,6 +5249,8 @@
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-166 | EFFECT | ED-EDIT | src/htmlUde/codePane.tsx | 13 |
 | BR-ED-DATA-010-RB-ED-ED-EDIT-355 | RB | ED-EDIT | src/htmlUde/codePane.tsx | 41 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-172 | DATA | ED-EDIT | src/htmlUde/envelope.ts | 6 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-530 | EFFECT | ED-EDIT | src/htmlUde/envelope.ts | 66 |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-468 | QUERY | ED-EDIT | src/htmlUde/envelope.ts | 103 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-165 | DATA | ED-EDIT | src/htmlUde/index.ts | 2 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | ED-EDIT, PRV-VIEW | src/htmlUde/inspectorRuntime.ts | 16 |
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-438 | QUERY | ED-EDIT | src/htmlUde/inspectorRuntime.ts | 453 |
@@ -7893,6 +7916,23 @@
 | UTIL-ED-ED-EDIT-407 | src/services/edHeadlessPm.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-408 | src/docxUde/sideDomains.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-409 | src/docxUde/spanOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-410 | src/components/ed/pptx/types.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-411 | src/components/ed/pptx/types.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-412 | src/components/ed/pptx/aiPrompts.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-413 | src/components/ed/pptx/aiPrompts.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-414 | src/components/ed/pptx/outlineMarkdown.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-415 | src/components/ed/pptx/outlineMarkdown.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-416 | src/components/ed/pptx/elementMatch.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-417 | src/components/ed/pptx/incrementalPreview.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-418 | src/docxUde/fingerprint.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-419 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-420 | src/components/ed/extensions/MathNode.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-421 | src/components/ed/extensions/paginationFastPath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-422 | src/components/ed/insertGalleryPresets.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-423 | src/components/ed/unsavedChangesModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-424 | src/components/ed/sheet/ribbon/types.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-425 | src/htmlUde/officePresets.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-426 | src/htmlUde/officePresets.ts | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-001 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-002 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-003 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |

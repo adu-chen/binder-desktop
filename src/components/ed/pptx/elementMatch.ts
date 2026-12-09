@@ -35,6 +35,14 @@ function flattenElements(elements: SlideElement[]): SlideElement[] {
  * 2. 解析 `el.anchor.originalXml` 中的 OOXML `<p:cNvPr id="..."/>` 精确匹配 Rust `shapeId`；
  * 3. 兜底按同类型 + EMU 几何包围盒最接近匹配（兼容嵌套 `<p:grpSp>` 仿射变换与图/表对象）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-416
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideElementsAndTarget | out=MatchingSlideElementOrNull | does_not=own_decision
+ */
 export function findMatchingSlideElement(
   elements: SlideElement[],
   obj: SlideObjectProjection,

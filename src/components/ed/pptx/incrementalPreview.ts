@@ -18,6 +18,14 @@ function sameMediaUrls(
  * 当一次 Rust `apply_ops` 仅影响部分 `affectedSlideParts` 且页数与路径对齐时，
  * 保留未修改幻灯片的对象引用，使 `memo(PptxThumbItem)` 跳过所有未变页面的重渲染。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-417
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PreviewDeckAndPatch | out=MergedPreviewDeck | does_not=own_decision
+ */
 export function mergeIncrementalPreviewDeck(
   prevDeck: PptxPreviewDeck | undefined,
   nextDeck: PptxPreviewDeck,

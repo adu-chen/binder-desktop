@@ -153,6 +153,14 @@ export type HtmlSkeletonKind = "report" | "dashboard" | "deck";
 /**
  * 生成 100% 离线自包含、零外部 CDN 的可选单文件 HTML 骨架（不强制锁定用户结构）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-425
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlDocumentInput | out=HtmlDocumentSkeleton | does_not=own_decision
+ */
 export function buildHtmlDocumentSkeleton(
   kind: HtmlSkeletonKind,
   title = "Binder 聚合文档",
@@ -257,6 +265,14 @@ export interface HtmlSlideSlice {
 /**
  * 提取演播模式章节切片（先放后收：优先匹配 `data-binder-slide` / `.slide`，
  * 否则自动降级按顶层 `<section>` / `<article>` 分页；每页均经 `buildFrozenPrintHtml` 净化为无脚本安全隔离快照）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-426
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlDocument | out=HtmlSlideSectionList | does_not=own_decision
  */
 export function extractHtmlSlideSections(
   source: string,

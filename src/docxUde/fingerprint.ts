@@ -89,6 +89,14 @@ function canonicalizePmJsonForHash(value: unknown): unknown {
  * 文档级规范内容哈希（覆盖完整正文 PM JSON 及可选的非正文 SideState 摘要），
  * 与单调递增的 `docRevision` 共同构成 UDE 双层乐观锁。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-418
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxContent | out=DocContentHash | does_not=own_decision
+ */
 export function computeDocContentHash(
   pmDoc: PMNode | JSONContent | Record<string, unknown>,
   sideStateSummary?: Record<string, unknown> | null,

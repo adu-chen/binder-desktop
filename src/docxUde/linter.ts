@@ -50,6 +50,14 @@ export interface UdeLintReport {
 /**
  * DOCX 2.0 内置 15 规则结构、语义与排版 Linter（纯零 DOM，逐步替代遗留 DOCX 1.0 `quality_check`）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-QUERY-ED-ED-EDIT-467
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=UniversalState | out=DocxLintResult | does_not=own_db_truth
+ */
 export function lintDocxUniversalState(
   state: DocxUniversalState,
   layoutFeedback?: LayoutGeometryFeedback,

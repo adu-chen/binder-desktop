@@ -81,6 +81,14 @@ export function singleInlineEditIndex(tr: Transaction): number | null {
  * Whether a single-block inline edit preserves the existing page break plan
  * so full-document measurement/slicing can be skipped.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-421
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RepaginationInput | out=CanSkipBoolean | does_not=own_decision
+ */
 export function canSkipSingleBlockRepagination(
   el: HTMLElement | null,
   blockStartPos: number,

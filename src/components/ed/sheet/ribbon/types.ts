@@ -76,6 +76,14 @@ export const BORDER_LINE_STYLES: ReadonlyArray<{ id: string; label: string }> = 
 
 export const CHART_PALETTE_NAMES = ["Binder 暖锈红", "商务深蓝", "出版森绿", "暖金典雅"] as const;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-424
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DecimalFormatAndDelta | out=AdjustedDecimalFormat | does_not=own_decision
+ */
 export function adjustDecimalFormat(curFmt: string | undefined, delta: 1 | -1): string {
   const fmt = (curFmt ?? "").trim();
   const isPercent = fmt.endsWith("%");

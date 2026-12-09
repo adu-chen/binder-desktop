@@ -1121,6 +1121,14 @@ export const PAGE_NUMBER_FORMAT_OPTIONS = [
 ] as const;
 
 /** 剥离文本中的页码占位模板（供关闭/移除页码时使用，保留用户自定义文字）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-422
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=InsertPresetText | out=TokenStrippedText | does_not=own_decision
+ */
 export function stripPageNumberTokens(raw: string): string {
   return raw
     .replace(/第\s*\{PAGE\}\s*页\s*[/／]\s*共\s*\{NUMPAGES\}\s*页/g, "")
