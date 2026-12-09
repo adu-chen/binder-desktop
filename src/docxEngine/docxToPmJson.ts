@@ -88,6 +88,14 @@ function parseCssLenToPx(raw: string | undefined, fallback: number): number {
  * 计算 columnChart 可编辑属性的规范化指纹，用于外部原生 OOXML `<c:chart>`
  * 解码为可编辑 `columnChart` 后的脏检查：未编辑时写回字节级保留原 `chartN.xml`。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-510
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ColumnChartAttributes | out=ColumnChartFingerprint | does_not=own_decision
+ */
 export function computeColumnChartFingerprint(attrs: Record<string, unknown>): string {
   const normCols = Array.isArray(attrs.columns)
     ? attrs.columns.map((c: unknown) => {
@@ -140,6 +148,14 @@ export function computeColumnChartFingerprint(attrs: Record<string, unknown>): s
 /**
  * 计算高级容器块（coverPage / tocBlock / shape / callout）的规范化内容与关键属性指纹，
  * 用于外科写回时的脏检查：未编辑时字节级保留原 OOXML，编辑后原生重写。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-509
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ProseMirrorBlockNode | out=BlockNodeFingerprint | does_not=own_decision
  */
 export function computeBlockNodeFingerprint(node: JSONContent): string {
   const cleanVal = (v: unknown, nodeType?: string): unknown => {

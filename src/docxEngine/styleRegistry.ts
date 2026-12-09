@@ -254,6 +254,14 @@ function buildStyleRPrXml(patch: DocxStylePatch): string {
  * 精确修补 `word/styles.xml` 中指定 `styleId` 的 `<w:pPr>` 与 `<w:rPr>`；
  * 若原 `styles.xml` 中不存在该样式，则安全追加在 `</w:styles>` 之前，其余未改样式原样保留。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-520
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=StylesXmlAndStylePatch | out=PatchedStylesXml | does_not=own_decision
+ */
 export function patchStylesXml(
   stylesXml: string,
   styleId: string,
@@ -315,6 +323,14 @@ function ooxmlBorderValToCss(val: string | undefined): string {
  * - 按 `[data-ooxml-tbl-style-id="<id>"]` 还原表格样式表级首行/斑马纹/边框；
  * - 若文档首节含 `w:pgBorders`（`pageBorderProps`），为编辑纸张注入对应页面边框；
  * - 颜色规则限定在 `.editor-paper:not(.ed-dark-page)` 下以保证深色护眼模式可读性。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-519
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=StyleInfoMapAndSections | out=DocxStylesCss | does_not=own_decision
  */
 export function buildDocxStylesCss(
   styles: ReadonlyMap<string, StyleInfo> | undefined,

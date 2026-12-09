@@ -175,6 +175,14 @@ function mapUriValue(value: string): string {
 const XMLNS_DECL_RE = /xmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*(["'])([^"']*)\2/g
 
 /** Cheap pre-check; normalizeOoxmlXml is only worth calling when this is true. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-516
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=OoxmlXmlFragment | out=NormalizationNeededBoolean | does_not=own_decision
+ */
 export function needsOoxmlNormalization(xml: string): boolean {
   if (xml.includes(S)) return true
   XMLNS_DECL_RE.lastIndex = 0
@@ -206,6 +214,14 @@ function splitQName(name: string): [prefix: string, local: string] {
   return i < 0 ? ['', name] : [name.slice(0, i), name.slice(i + 1)]
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-515
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=OoxmlXmlFragment | out=NormalizedOoxmlXml | does_not=own_decision
+ */
 export function normalizeOoxmlXml(xml: string): string {
   // scope stacks; lookups walk from the top so inner declarations shadow outer ones
   const bindings: Array<Map<string, string>> = [new Map()] // source prefix -> transitional URI

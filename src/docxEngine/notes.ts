@@ -36,6 +36,14 @@ export const NOTE_CONTENT_TYPE: Record<NoteKind, string> = {
 const NOTE_REF_MARK_RE = /<w:(?:footnote|endnote)Ref\b\s*\/?>/
 
 /** real notes (separator entries excluded), in file order */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-514
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NotesXmlFragmentAndKind | out=NoteInfoList | does_not=own_decision
+ */
 export function parseNotesXml(xml: string, kind: NoteKind): NoteInfo[] {
   return noteEntriesOf(xml, kind).map(({ id, text, xml: entryXml }) => {
     const richParas = noteRichParas(entryXml)
@@ -177,6 +185,14 @@ function notePlainText(xml: string): string {
 }
 
 /** next free numeric note id (separator ids -1/0 and existing notes considered) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-513
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NoteInfoList | out=NextNoteId | does_not=own_decision
+ */
 export function nextNoteId(notes: NoteInfo[]): string {
   let max = 0
   for (const note of notes) {

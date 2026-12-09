@@ -23,6 +23,14 @@ function expandHeaderFooterTokens(raw: string, pageNumber: string, totalPages: n
     .replace(/\{DATE\}/g, today);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-373
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=HeaderFooterContentAndPageNumber | out=PopulatedPageObjectElement | effect=dom | does_not=dirtyDocumentModel
+ */
 export function populatePageObject(
   target: HTMLElement,
   part: HeaderFooterContent,
@@ -125,6 +133,14 @@ export function populatePageObject(
  * - 自动按奇偶页镜像（外侧/内侧）或固定位置渲染，不覆盖已有正文；
  * - 若同区域已有正文，自动采用 Flex 两端避让（左文右码 / 左码右文）或独立底行居中；
  * - 页码独立应用自身的字体、字号、粗斜与颜色。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-372
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PageNumberStripAndRule | out=StripWithAutoPageNumber | effect=dom | does_not=dirtyDocumentModel
  */
 export function appendAutoPageNumberToStrip(
   strip: HTMLElement,

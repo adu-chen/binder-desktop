@@ -39,12 +39,32 @@
     "src/docxEngine/ink.ts",
     "src/docxEngine/notesPatch.ts",
     "src/documentLayout/pagination-lines.ts",
-    "src/documentLayout/pagination-measure.ts"
+    "src/documentLayout/pagination-measure.ts",
+    "src/docxEngine/headerFooterPatch.ts",
+    "src/docxEngine/commentsPatch.ts",
+    "src/docxEngine/docxToPmJson.ts",
+    "src/docxEngine/metafile.ts",
+    "src/docxEngine/notes.ts",
+    "src/docxEngine/ooxml-normalize.ts",
+    "src/docxEngine/parse-styles.ts",
+    "src/docxEngine/styleRegistry.ts",
+    "src/docxEngine/tiff.ts",
+    "src/docxEngine/zip-load.ts",
+    "src/docxEngine/pmToDocxPatch.ts",
+    "src/docxEngine/scan.ts",
+    "src/documentLayout/fonts.ts",
+    "src/documentLayout/cjkTypography.ts",
+    "src/documentLayout/dom-range.ts",
+    "src/documentLayout/formula.ts",
+    "src/documentLayout/previewAdapter.ts",
+    "src/documentLayout/pageObjects.ts",
+    "src/documentLayout/editorAdapter.ts",
+    "src/documentLayout/embeddedFonts.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 14+ 共 70 条未标注符号待处理（v2SessionStore 26、parse-block-passes 6、documentLayout/engine 4、applyTocEntryNumbers 1 等）。",
-    "批次 13（pagination-lines/measure 18 条）已交付：5 UTIL + 7 QUERY + 6 EFFECT，统一绑 BR-ED-DATA-003。"
+    "批次 15 剩余 37 条：v2SessionStore 26、parse-block-passes 6、documentLayout/engine 4、applyTocEntryNumbers 1。",
+    "批次 14（20 文件 33 条）已交付：29 UTIL + 3 EFFECT(dom, BR-ED-DATA-003) + 1 EFFECT(dom, BR-PRV-DATA-002)。"
   ]
 }

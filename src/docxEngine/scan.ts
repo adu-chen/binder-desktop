@@ -27,6 +27,14 @@ export interface BodyScan {
 const TAG_RE = /<\/?(?:[^<>"']|"[^"]*"|'[^']*')*>/g
 const NAME_RE = /^<\/?\s*([A-Za-z_][\w:.-]*)/
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-526
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentXmlFragment | out=BodyScanResult | does_not=own_decision
+ */
 export function scanBody(documentXml: string): BodyScan {
   const bodyOpenMatch = /<w:body(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?>/.exec(documentXml)
   if (!bodyOpenMatch) {

@@ -58,6 +58,14 @@ export interface PageBreakPlan {
  * Restyle existing pages when the new page objects fit within the same body boundaries.
  * A numbering restart or section/typography change is handled by the shared planner.
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-374
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PageBreakPlanAndLayouts | out=RefreshedPageObjects | effect=dom | does_not=dirtyDocumentModel
+ */
 export function refreshPageObjects(
   plan: PageBreakPlan,
   before: DocumentLayoutMetadata,

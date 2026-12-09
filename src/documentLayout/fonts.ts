@@ -233,6 +233,14 @@ function quoteFontFamily(name: string): string {
 /**
  * 解析 DOCX 字体名（支持字重后缀剥离、w:fontTable altName 替代及 macOS/Windows 中文字体族映射）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-045
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawFontNameAndFallback | out=FontStackCss | does_not=own_decision
+ */
 export function resolveDocxFontStack(
   rawFont: string | undefined,
   fallbackEastAsia?: string,
@@ -318,6 +326,14 @@ export function resolveDocxFontStack(
 }
 
 /** The same unscaled line-height recipe is used by both adapters. */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-044
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LineRuleAndSpacing | out=LineHeightPx | does_not=own_decision
+ */
 export function docxLineHeight(
   rule: string | undefined,
   rawTwips: number | null | undefined,

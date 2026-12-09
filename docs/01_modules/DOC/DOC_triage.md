@@ -1418,3 +1418,187 @@ codes: UTIL-DOC-DOC-CONVERT-500
 已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-506
+文件: src/docxEngine/headerFooterPatch.ts
+分类: VALID_EMPTY
+原因: parseHeaderFooterTextToSpecs 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-505
+文件: src/docxEngine/headerFooterPatch.ts
+分类: VALID_EMPTY
+原因: patchHeaderFooterXmlFromRichParagraphs 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-504
+文件: src/docxEngine/headerFooterPatch.ts
+分类: VALID_EMPTY
+原因: composeHeaderFooterParagraphsWithPageNumberRule 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-508
+文件: src/docxEngine/commentsPatch.ts
+分类: VALID_EMPTY
+原因: assignOoxmlCommentIds 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-507
+文件: src/docxEngine/commentsPatch.ts
+分类: VALID_EMPTY
+原因: ensureCommentsPackageEntries 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-510
+文件: src/docxEngine/docxToPmJson.ts
+分类: VALID_EMPTY
+原因: computeColumnChartFingerprint 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-509
+文件: src/docxEngine/docxToPmJson.ts
+分类: VALID_EMPTY
+原因: computeBlockNodeFingerprint 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-512
+文件: src/docxEngine/metafile.ts
+分类: VALID_EMPTY
+原因: isMetafileMime 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-511
+文件: src/docxEngine/metafile.ts
+分类: VALID_EMPTY
+原因: metafileToDataUrl 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-514
+文件: src/docxEngine/notes.ts
+分类: VALID_EMPTY
+原因: parseNotesXml 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-513
+文件: src/docxEngine/notes.ts
+分类: VALID_EMPTY
+原因: nextNoteId 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-516
+文件: src/docxEngine/ooxml-normalize.ts
+分类: VALID_EMPTY
+原因: needsOoxmlNormalization 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-515
+文件: src/docxEngine/ooxml-normalize.ts
+分类: VALID_EMPTY
+原因: normalizeOoxmlXml 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-518
+文件: src/docxEngine/parse-styles.ts
+分类: VALID_EMPTY
+原因: parseStyles 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-517
+文件: src/docxEngine/parse-styles.ts
+分类: VALID_EMPTY
+原因: styleRunFormat 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-520
+文件: src/docxEngine/styleRegistry.ts
+分类: VALID_EMPTY
+原因: patchStylesXml 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-519
+文件: src/docxEngine/styleRegistry.ts
+分类: VALID_EMPTY
+原因: buildDocxStylesCss 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-522
+文件: src/docxEngine/tiff.ts
+分类: VALID_EMPTY
+原因: isTiffMime 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-521
+文件: src/docxEngine/tiff.ts
+分类: VALID_EMPTY
+原因: tiffToDataUrl 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-524
+文件: src/docxEngine/zip-load.ts
+分类: VALID_EMPTY
+原因: assertZipWithinLimits 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-523
+文件: src/docxEngine/zip-load.ts
+分类: VALID_EMPTY
+原因: loadDocxZip 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-525
+文件: src/docxEngine/pmToDocxPatch.ts
+分类: VALID_EMPTY
+原因: normalizeSectPrChildOrder 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-526
+文件: src/docxEngine/scan.ts
+分类: VALID_EMPTY
+原因: scanBody 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

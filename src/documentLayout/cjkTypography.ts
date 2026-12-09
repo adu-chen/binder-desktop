@@ -30,6 +30,14 @@ function quoteFont(name: string): string {
 /**
  * 将 Word 字体名解析为跨平台度量兼容 CSS font-family 回落栈。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-046
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FontName | out=MetricCompatibleFontStack | does_not=own_decision
+ */
 export function resolveMetricCompatibleFontStack(fontName: string | null | undefined): string {
   const cleaned = (fontName ?? "").replace(/^['"]|['"]$/g, "").trim();
   if (!cleaned) return "'PingFang SC', 'Helvetica Neue', Arial, sans-serif";

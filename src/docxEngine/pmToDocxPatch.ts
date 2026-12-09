@@ -308,6 +308,14 @@ const SECT_PR_CHILD_ORDER: Readonly<Record<string, number>> = {
  * 按 ECMA-376 CT_SectPr 的 xsd:sequence 法定顺序稳定重排单个 <w:sectPr> 的直接子元素；
  * 已合法时原样返回，外部工具导出的乱序 <w:sectPr>（如 headerReference 在 pgMar 之后）自动规范化。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-525
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SectPrXmlFragment | out=NormalizedSectPrXml | does_not=own_decision
+ */
 export function normalizeSectPrChildOrder(sectPrXml: string): string {
   const openMatch = /^<w:sectPr\b[^>]*>/.exec(sectPrXml);
   if (!openMatch || !sectPrXml.endsWith("</w:sectPr>")) return sectPrXml;
@@ -3709,11 +3717,12 @@ export async function patchDocxFromPmJson(
       const partPath = NOTE_PART_PATH[kind];
       const existing = zip.file(partPath);
       let notesXml = existing ? await existing.async("string") : buildEmptyNotesXml(kind);
-      for (const delId of ov.deleteIds ?? []) {
-        notesXml = deleteNoteInXml(notesXml, kind, delId);
-      }
+      // N-2：先 upsert 后 delete，删除始终胜出；同 id 的「插后删」由此自然抵消，无需在会话侧互相剔除。
       for (const entry of ov.upsert ?? []) {
         notesXml = upsertNoteInXml(notesXml, kind, entry).xml;
+      }
+      for (const delId of ov.deleteIds ?? []) {
+        notesXml = deleteNoteInXml(notesXml, kind, delId);
       }
       zip.file(partPath, notesXml);
 

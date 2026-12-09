@@ -44,6 +44,14 @@ export async function loadEmbeddedFonts(
   return { faces, aliases };
 }
 /** Active views lease faces; cached documents retain only their own loaded resources. */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-001
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=LoadedFontFaces | out=FontRetentionLease | effect=dom | does_not=injectGlobalSourceFontNamesOrWriteFiles
+ */
 export function retainEmbeddedFonts(faces: FontFace[]): () => void {
   for (const face of faces) {
     const count = leases.get(face) ?? 0;

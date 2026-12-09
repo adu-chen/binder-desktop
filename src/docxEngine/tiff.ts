@@ -8,6 +8,14 @@ import UTIF from 'utif2'
 
 const TIFF_MIMES = new Set(['image/tiff', 'image/tif', 'image/x-tiff'])
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-522
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=MimeType | out=TiffMimeBoolean | does_not=own_decision
+ */
 export function isTiffMime(mime: string | undefined): mime is string {
   return mime !== undefined && TIFF_MIMES.has(mime)
 }
@@ -29,6 +37,14 @@ interface DomGlobals {
  * Render TIFF bytes to a PNG data URL. Returns null on parse failure or when
  * no canvas API exists (non-renderer environments), so callers keep their
  * existing empty-frame degrade.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-521
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TiffBytes | out=TiffDataUrlOrNull | does_not=own_decision
  */
 export function tiffToDataUrl(bytes: ArrayBuffer | Uint8Array): string | null {
   const dom = globalThis as DomGlobals

@@ -354,3 +354,51 @@ codes: UTIL-ED-ED-EDIT-042
 已采取动作: 保留纯工具标注；分页呈现策略归 BR-ED-DATA-003 的 QUERY/EFFECT 块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-045
+文件: src/documentLayout/fonts.ts
+分类: VALID_EMPTY
+原因: resolveDocxFontStack 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-044
+文件: src/documentLayout/fonts.ts
+分类: VALID_EMPTY
+原因: docxLineHeight 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-046
+文件: src/documentLayout/cjkTypography.ts
+分类: VALID_EMPTY
+原因: resolveMetricCompatibleFontStack 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-047
+文件: src/documentLayout/dom-range.ts
+分类: VALID_EMPTY
+原因: rangeSlot 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-048
+文件: src/documentLayout/formula.ts
+分类: VALID_EMPTY
+原因: renderKatexHtml 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-049
+文件: src/documentLayout/previewAdapter.ts
+分类: VALID_EMPTY
+原因: previewMetadata 为纯解析/构造/格式化函数（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA / BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

@@ -12,6 +12,14 @@ import type {
   HeaderFooterContent,
   HeaderFooterVariants,
 } from "./semantics";
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-049
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ParsedDocAndSectionsAndWatermarks | out=PreviewMetadata | does_not=own_decision
+ */
 export function previewMetadata(
   parsed: ParsedDoc,
   sections: SectionInfo[],

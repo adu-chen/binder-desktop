@@ -59,6 +59,14 @@ const MAX_TOTAL_UNCOMPRESSED_BYTES = 1.5 * 1024 * 1024 * 1024
  * uncompressed sizes from the central directory (JSZip keeps them in
  * the lazy `_data` compressed object).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-524
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=ZipLimitsContract | does_not=own_decision
+ */
 export function assertZipWithinLimits(zip: JSZip): void {
   const files = Object.values(zip.files).filter((f) => !f.dir)
   if (files.length > MAX_ZIP_PARTS) {
@@ -112,6 +120,14 @@ async function normalizeOoxmlParts(zip: JSZip): Promise<void> {
 }
 
 /** Load a docx/zip resolving part names the way Word does. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-523
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxFileBytes | out=LoadedDocxZip | does_not=own_decision
+ */
 export async function loadDocxZip(bytes: Uint8Array): Promise<JSZip> {
   const zip = await JSZip.loadAsync(neutralizeUnicodePathFields(bytes))
   assertZipWithinLimits(zip)

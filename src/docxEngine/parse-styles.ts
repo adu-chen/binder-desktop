@@ -44,6 +44,14 @@ const BUILT_IN_PARA_DEFAULTS: Pick<
   'spaceAfterTwips' | 'lineRawTwips' | 'lineRule' | 'lineSpacing'
 > = { spaceAfterTwips: 160, lineRawTwips: 276, lineRule: 'auto', lineSpacing: 1.15 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-518
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackageAndTheme | out=StyleInfoMap | does_not=own_decision
+ */
 export async function parseStyles(
   zip: JSZip,
   theme?: ThemeColors | null,
@@ -406,6 +414,14 @@ function tableStyleDisplayOf(
  * rtl runs read only the Cs twins (w:bCs/w:iCs/w:szCs), non-rtl runs read only the
  * base props — no cross-fallback. Pass the run's cs flag; callers without run
  * context (style gallery previews, caret defaults) pass false (= non-rtl).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-517
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=StyleDisplayAndComplexScriptFlag | out=RunFormatFields | does_not=own_decision
  */
 export function styleRunFormat(
   display: StyleDisplay | undefined,

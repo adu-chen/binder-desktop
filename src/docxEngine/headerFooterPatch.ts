@@ -82,6 +82,14 @@ function buildHeaderFooterParagraphXml(spec: HeaderFooterParagraphSpec): string 
 }
 
 /** 将多行文本拆分为页眉/页脚多段落规格（可选透传粗斜体、颜色与分隔线）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-506
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HeaderFooterPlainText | out=HeaderFooterSpecList | does_not=own_decision
+ */
 export function parseHeaderFooterTextToSpecs(
   text: string,
   align: HeaderFooterAlign = "left",
@@ -189,6 +197,14 @@ function buildRichParagraphXml(
 }
 
 /** 将独立富文本子编辑器产出的 PageObjectParagraph[] 写回 OOXML 页眉/页脚 XML（支持逐 Run 字体/字号/颜色与 Tab 分栏）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-505
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=BaseHeaderXmlAndRichParagraphs | out=PatchedHeaderFooterXml | does_not=own_decision
+ */
 export function patchHeaderFooterXmlFromRichParagraphs(
   baseXml: string | null,
   kind: HeaderFooterPartKind,
@@ -222,6 +238,14 @@ export function patchHeaderFooterXmlFromRichParagraphs(
 /**
  * 将「页眉/页脚富文本正文」与「独立页码规则层」编译合成对应变体（default / even / first）的标准段落数组，
  * 供写入 word/footer1.xml、word/footerEven.xml、word/footerFirst.xml（及 header 对应部件）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-504
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=BaseParagraphsAndPageNumberRule | out=PageObjectParagraphList | does_not=own_decision
  */
 export function composeHeaderFooterParagraphsWithPageNumberRule(
   baseParagraphs: readonly PageObjectParagraph[],

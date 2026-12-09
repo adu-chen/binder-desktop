@@ -31,6 +31,14 @@ function buildCommentParagraphsXml(text: string): string {
 }
 
 /** 为批注及其回复分配稳定的 OOXML 数字 w:id，供 word/comments.xml 与正文 commentRangeStart/End 共享对齐。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-508
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxCommentItemList | out=CommentIdMap | does_not=own_decision
+ */
 export function assignOoxmlCommentIds(
   comments: readonly DocxV2CommentItem[],
 ): Map<string, string> {
@@ -84,6 +92,14 @@ export function buildCommentsXml(
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${nodes.join("")}</w:comments>`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-507
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ContentTypesXmlAndRelsXml | out=ContentTypesAndRelsWithComments | does_not=own_decision
+ */
 export function ensureCommentsPackageEntries(
   contentTypesXml: string,
   relsXml: string,

@@ -17,6 +17,14 @@ const WMF_MIMES = new Set(['image/wmf', 'image/x-wmf'])
 const EMZ_MIMES = new Set(['image/emz', 'image/x-emz'])
 const WMZ_MIMES = new Set(['image/wmz', 'image/x-wmz'])
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-512
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=MimeType | out=MetafileMimeBoolean | does_not=own_decision
+ */
 export function isMetafileMime(mime: string | undefined): mime is string {
   return (
     mime !== undefined &&
@@ -57,6 +65,14 @@ function looksLikeWmf(bytes: Uint8Array): boolean {
  * emf-converter. Returns null on parse failure or when no canvas API exists
  * (non-renderer environments), so callers keep their existing empty-frame
  * degrade. Failures are logged instead of silently swallowed.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-511
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=MetafileBytesAndMime | out=MetafileDataUrl | does_not=own_decision
  */
 export async function metafileToDataUrl(
   bytes: ArrayBuffer | Uint8Array,
