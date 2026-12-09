@@ -30,6 +30,14 @@ export interface DiffOverlapAnalysis {
  * 提取 DiffCard 在冲突/重叠失效检测中的目标块 ID 列表（向后兼容 v1 全部 7 种 patchKind）。
  * 同时被 Editor.tsx 与 deService.ts 共享，避免双份实现漂移。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-001
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffView | out=TargetBlockIdList | does_not=own_decision
+ */
 export function extractDiffTargetBlockIds(diff: DiffView): string[] {
   const ids = new Set<string>(collectRichBlockAnchorIds(diff));
   if (diff.tableOpsPayload?.tableId?.trim()) {

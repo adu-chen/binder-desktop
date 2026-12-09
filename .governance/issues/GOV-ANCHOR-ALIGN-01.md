@@ -203,6 +203,14 @@ services 小件 + components/ed 尾，共 11 条：
 判据：8 个函数都是 `callCommand("ed.xlsx_*")` 的薄 IPC 包装 → API；2 个读接口 → QUERY；
 2 个纯地址换算 → UTIL + triage。
 
+## 3.12 批次 12（已交付，2026-12-09）
+
+| 符号 | 类型 | 规则 | codes |
+|---|---|---|---|
+| `extractDiffTargetBlockIds` | UTIL | —（新建 `DE_triage.md`，DE-X-R-01） | `UTIL-DE-DE-DIFF-001` |
+| `resolveSurfaceAuditContract` | QUERY | BR-SYS-DATA-009 | `...-QUERY-SYS-SYS-UI-BRIDGE-008` |
+| `resolveSurfaceCaptureTarget` | QUERY | BR-SYS-DATA-009（同文件同契约） | `...-QUERY-SYS-SYS-UI-BRIDGE-009` |
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

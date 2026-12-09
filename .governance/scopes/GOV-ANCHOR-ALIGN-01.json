@@ -51,12 +51,14 @@
     "src/services/agentFloatBridge.ts",
     "src/components/ed/SheetEditor.tsx",
     "src/components/ed/extensions/prosemirrorPerf.ts",
-    "src/services/xlsxService.ts"
+    "src/services/xlsxService.ts",
+    "src/services/surfaceRenderContract.ts",
+    "docs/01_modules/DE/DE_triage.md"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 11 交付 12 条（xlsxService 全部：2 QUERY + 8 API + 2 UTIL）。",
-    "剩余 12 条：diffCore 4、surfaceRender 2、registerUiCommandHandler、emitBinderEvent、HtmlUdeSplitPane、engine 余量 3。"
+    "批次 12 交付 3 条（DE triage 新建 + surface 契约 2 条）。",
+    "剩余 9 条：hostRegistry 3（无匹配规则）、registerUiCommandHandler、emitBinderEvent、HtmlUdeSplitPane、engine 余量 3；均缺规则引用，需补规则或挂起。"
   ]
 }

@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T16:29:01.147Z -->
+<!-- 最后生成时间：2026-12-09T16:30:01.672Z -->
 
 ### 模块编码表
 
@@ -1290,8 +1290,9 @@
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001 | src/components/ed/Editor.tsx | 3468 | ED-EDIT, ED-DECOR |
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | BR-DE-DATA-001, BR-AG-DATA-008 term_ref: TERM-DE-001, TERM-DE-003, TERM-AG-020 | src/diffCore/awareness.ts | 8 | AG-TURN |
 | BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023 | API | BR-DE-DATA-001, BR-DE-DATA-003, BR-DE-STATE-001, BR-SYS-STATE-008 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/coordinator.ts | 6 | ED-EDIT |
-| BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | BR-DE-DATA-003 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/coordinator.ts | 94 | - |
-| BR-DE-DATA-003-QUERY-DE-DE-DIFF-004 | QUERY | BR-DE-DATA-003 | src/diffCore/coordinator.ts | 111 | - |
+| UTIL-DE-DE-DIFF-001 | UTIL | [] | src/diffCore/coordinator.ts | 34 | - |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | BR-DE-DATA-003 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/coordinator.ts | 102 | - |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-004 | QUERY | BR-DE-DATA-003 | src/diffCore/coordinator.ts | 119 | - |
 | BR-DE-DATA-001-API-DE-DE-DIFF-021, BR-DE-STATE-001-API-DE-DE-DIFF-021 | API | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/hostRegistry.ts | 7 | - |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/navigator.ts | 14 | ED-EDIT |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/types.ts | 5 | - |
@@ -2134,6 +2135,8 @@
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-012 | EFFECT | BR-SYS-STATE-009 | src/offscreen/OffscreenRendererApp.tsx | 453 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-006 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-025 | src/services/layoutAuditProbe.ts | 255 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-036 | src/services/surfaceRenderContract.ts | 174 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 193 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 213 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007, BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-007 | API | BR-SYS-VERIFY-002, BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src/services/uiAgentBridge.ts | 78 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 260 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010 | API | BR-SYS-VERIFY-002 term_ref: TERM-SYS-004 | src/services/uiCommandRegistry.ts | 306 | - |
@@ -3233,7 +3236,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023 | API | DE-DIFF, ED-EDIT | src/diffCore/coordinator.ts | 6 |
-| BR-DE-DATA-003-QUERY-DE-DE-DIFF-004 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 111 |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-004 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 119 |
 | BR-DE-DATA-003-GUARD-DE-DE-DIFF-003 | GUARD | DE-DIFF | src-tauri/src/de/expiry.rs | 62 |
 | BR-DE-DATA-003-GUARD-DE-DE-DIFF-006 | GUARD | DE-DIFF | src-tauri/src/de/lifecycle.rs | 111 |
 
@@ -3241,7 +3244,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 94 |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 102 |
 
 #### BR-DE-DATA-004
 
@@ -4353,6 +4356,13 @@
 | --- | --- | --- | --- | --- |
 | BR-AG-OBS-001-QUERY-AG-AG-TURN-048, BR-AG-PERSIST-001-QUERY-AG-AG-TURN-048, BR-SYS-DATA-008-QUERY-AG-AG-TURN-048 | QUERY | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_events.rs | 1116 |
 
+#### BR-SYS-DATA-009
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 193 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 213 |
+
 #### BR-SYS-DATA-009 term_ref: TERM-AG-024
 
 | codes | type | chain | 文件 | 行号 |
@@ -5174,7 +5184,7 @@
 | --- | --- | --- | --- | --- |
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | DE-DIFF, AG-TURN | src/diffCore/awareness.ts | 8 |
 | BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023 | API | DE-DIFF, ED-EDIT | src/diffCore/coordinator.ts | 6 |
-| BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 94 |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 102 |
 | BR-DE-DATA-001-API-DE-DE-DIFF-021, BR-DE-STATE-001-API-DE-DE-DIFF-021 | API | DE-DIFF | src/diffCore/hostRegistry.ts | 7 |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | DE-DIFF, ED-EDIT | src/diffCore/navigator.ts | 14 |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | DE-DIFF | src/diffCore/types.ts | 5 |
@@ -5491,6 +5501,7 @@
 | --- | --- | --- | --- |
 | UTIL-AG-AG-TURN-001 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-002 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
+| UTIL-DE-DE-DIFF-001 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-002 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-003 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |

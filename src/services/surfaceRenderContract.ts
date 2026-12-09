@@ -189,6 +189,14 @@ export function resolveSurfaceRenderContract(input: SurfaceResolveInput): Surfac
 }
 
 /** 解析拥有 L2 审计能力的宿主契约（HTML 探针 / XLSX 降级等）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=SurfaceResolveInput | out=SurfaceRenderContract | does_not=own_decision
+ */
 export function resolveSurfaceAuditContract(
   input: SurfaceResolveInput,
 ): SurfaceRenderContract | null {
@@ -201,6 +209,14 @@ export function resolveSurfaceAuditContract(
 }
 
 /** 按契约解析指定页的可捕获目标；无宿主接管时返回 null。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=SurfaceResolveInputAndPageIndex | out=SurfaceCaptureTarget | does_not=own_decision
+ */
 export function resolveSurfaceCaptureTarget(
   input: SurfaceResolveInput,
   pageIndex?: number,
