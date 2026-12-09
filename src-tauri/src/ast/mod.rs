@@ -16,6 +16,15 @@ pub mod supply;
 /// AST-MEM-USER-01 · 本机全局用户级写作偏好（BR-AST-DATA-003）。
 pub mod user;
 
+/// AST-AG-MEM-TIER3-01 2A · 会话级记忆（BR-AST-DATA-005）。
+pub mod session;
+
+/// AST-AG-MEM-TIER3-01 2A · 确定性记忆分级守卫（BR-AST-DATA-006）。
+pub mod tier_guard;
+
+/// AST-AG-MEM-TIER3-01 2A · 跨层迁移事务（BR-AST-STATE-002）。
+pub mod reclassify;
+
 /// Tauri command 适配层。
 pub mod routes;
 

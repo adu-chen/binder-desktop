@@ -44,22 +44,41 @@ A-SYS-I-P-02（骨架）→ 本文（AST 管理/写入/供给接口）→ 实现
 ### 2.3 内部供给
 
 `ast.supply` 不作为 IPC 暴露；由 `src-tauri/src/ast/supply.rs::supply_with_trace` 在 AG 回合装配时调用，
-返回用户级在前、项目级按「人类主导 L2（manual/explicit/confirmed）> Agent 自动记 L3（auto）」排序的 `MemoryInjection`；
-预算拆分（用户级 L2 ≤100 + 本项目 L2 ≤150 + 本项目 L3 auto ≤100，总 ≤350 tok）与权威分块注入归 AG `memory_assembly`。
+返回 **user → workspace → session** 三桶；各桶内部按「人类主导 L2（manual/explicit/confirmed）>
+Agent 自动记 L3（auto）」与 kind 优先级稳定排序。预算拆分（用户级 L2 ≤100 + 本项目 L2 ≤150 +
+本项目 L3 auto ≤100，总 ≤350 tok）与权威分块注入归 AG `memory_assembly`；会话级 bucket 的 token
+分配由 2B 承接。
+
+### 2.4 内部 API（2A，暂无 IPC）
+
+| API | 语义 | 约束 |
+|---|---|---|
+| `ast::session::capture_session_memory` | 写会话级记忆 | `(workspace_id, session_id)` 双键；5 类 kind；50 上限；指纹去重；auto 命中 revoked 抑制 |
+| `ast::session::list_active` | 列当前会话 active+enabled | 仅当前 workspace+session；`scope="session"` |
+| `ast::session::revoke_memory` | 撤销会话级条目 | 终态不可复活 |
+| `ast::session::clone_active_for_fork` | Fork 继承 | 生成新 `smem_` ID；保留 `origin_turn`；受目标 50 上限 |
+| `ast::session::purge_session` | 删除会话级联清理 | workspace+session 全量删除 |
+| `ast::tier_guard::resolve_memory_tier` | 确定性三级分级 | 零 LLM；auto+user 拒绝；user 类型降级；临时信号强制 session；非法 scope 保守 session |
+| `ast::reclassify::reclassify_memory` | 跨层迁移 | 单事务 revoke 旧 + 写目标层；保留 `origin_turn`；目标 session explicit、workspace/user confirmed |
+
+2A 不新增 IPC command；2B 再经 AG 工具/前端回执暴露。
 
 ## §3 测试与验收
 
 - create/update/enable/revoke 限当前 workspace（用户级无 workspace_id）；跨 workspace 不可见。
-- kind 白名单：workspace = preference/style/fact；user = preference/style；`session_context` 新写拒绝。
-- 去重（同 scope+kind+content）、项目 200 / 用户级 100 上限。
+- kind 白名单：workspace = preference/style/fact/lesson；user = preference/style；项目级 `session_context` 新写拒绝，会话级允许。
+- 去重（同 scope+kind+content）、项目 200 / 用户级 100 / 会话 50 上限。
 - 撤销/删除为终态，不可复活；已删除可查看不可恢复。
-- supply 仅 active+enabled；用户级 100 + 项目级 150 ≤250；空集不注入；`entryId`/`scope`/`enabled` 可溯源。
+- supply 仅 active+enabled；顺序 user → workspace → session；当前 100/150/100 ≤350（session token 2B）；
+  空集不注入；`entryId`/`scope`/`enabled`/`source_tier` 可溯源。
+- 2A：会话写入/隔离/Fork/Purge、确定性分级 4 规则、跨层迁移单事务 + revoked 屏障。
 - 与 AG 的 `ast.save_preference` / `ast.revoke_memory` 端到端闭环。
 
 ## §4 债务
 
-- 语义相关性检索、向量库不做；已以 `ast.search_memory` 本地关键词检索兜底。`session_context` 无自动失效，暂停新增。
+- 语义相关性检索、向量库不做；已以 `ast.search_memory` 本地关键词检索兜底。`session_context` 仅允许会话级，随会话删除。
 - 用户画像/账号级隔离不做；用户级为本机全局。
+- 2B：AG 工具接入 `resolve_memory_tier` / `reclassify_memory` / session 桶标签与预算、前端轻回执。
 
 ## 变更记录
 
@@ -68,3 +87,4 @@ A-SYS-I-P-02（骨架）→ 本文（AST 管理/写入/供给接口）→ 实现
 | 2026-06-12 | v1.0 | 初版（实现前置件）：AST 接口协议——capture 自动写入（无类型无来源拒绝）/list/edit/revoke（不可复活）/delete/supply（active+分级，空集不注入）；workspace 级隔离断言；零新增注册项；债务（筛选机制/失效触发/@mention 纳入延后） |
 | 2026-12-08 | v1.1 | AST-MEM-UI-01 + AST-MEM-USER-01：按实际实现重写接口清单——IPC 为 `ast.list_entries` / `create_entry` / `update_entry` / `set_entry_enabled` / `revoke_entry`；Agent 工具为 `ast.list_entries` / `save_preference`（scope）/ `revoke_memory`；补充用户级只读/写入约束、100/150 tok 预算、去重与上限、lib.rs 待补路由债务。 |
 | 2026-12-08 | v1.2 | AST-MEM-AUTO-01：引入来源权威分层（`source_tier`：L2 `manual/explicit/confirmed` > L3 `auto`）、`lesson` 协作经验类型、回合内 `bio` 式自主写入（`ast.save_preference` `source="auto"`，仅 workspace 且受已撤销指纹抑制）、`ast.confirm_entry` 一键确认升格、`ast.search_memory` 按需本地检索、分级供给预算 100/150/100 ≤350 tok 与分块权威注入。 |
+| 2026-12-09 | v1.3 | AST-AG-MEM-TIER3-01 2A：新增 §2.4 内部 API（session CRUD/Fork/Purge、tier_guard、reclassify）；供给补 session 桶（user→workspace→session）；kind/上限/预算口径同步 current code；2B 债务登记。 |

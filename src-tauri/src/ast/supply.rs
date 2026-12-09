@@ -6,7 +6,7 @@
 //! （不复用 RefInjection——其 target 语义不符）。相关性筛选机制延实现期（AST-04，A 类）；预算与裁剪归 AG
 //! （BR-AG-DATA-001，AST 不裁剪）。
 
-use crate::ast::{store, user};
+use crate::ast::{session, store, user};
 use crate::types::MemoryInjection;
 use rusqlite::Connection;
 
@@ -39,16 +39,17 @@ pub fn supply(conn: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<Mem
 
 /**
  * @GOV
- * codes:    BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920
+ * codes:    BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-005-QUERY-AST-AST-MEMORY-920
  * type:     QUERY
  * chain:    AST-MEMORY
- * rules:    BR-AST-DATA-002, BR-AST-DATA-003
- * boundary: in=WorkspaceIdAndOptionalTraceContext | out=MemoryInjections(userFirstThenWorkspaceActiveEnabledScopeTraceableEmptyWhenNone) | delegate=supply
+ * rules:    BR-AST-DATA-002, BR-AST-DATA-003, BR-AST-DATA-005
+ * boundary: in=WorkspaceIdAndOptionalTraceContext | out=MemoryInjections(userThenWorkspaceThenSessionActiveEnabledScopeTraceableEmptyWhenNone) | delegate=supply
  */
 /// 带显式 Trace 上下文的记忆供给（BR-AST-DATA-002/003 / C5）：
 /// 调用方（如 `turn_runtime` 装配记忆包阶段）可显式传入当前 `turn_id` / `session_id`，
 /// 消除回合内 `memory.bundle_assembled` 的 `traceId: null`；传入 `None` 时自动回退到活跃 task-local Trace 上下文。
-/// 用户级条目在前（仅 preference/style，本机全局），项目级在后；空集即不注入。
+/// 顺序：用户级 → 项目级 → 会话级；各桶内部按 (authority_priority, kind_priority) 稳定排序；空集即不注入。
+/// 仅当 `session_id` 为 Some 且非空时查询会话级；None 时行为与 2A 前一致。
 pub fn supply_with_trace(
     conn: &Connection,
     workspace_id: &str,
@@ -61,13 +62,20 @@ pub fn supply_with_trace(
     workspace_items
         .sort_by_key(|m| (authority_priority(&m.source_tier), kind_priority(&m.memory_kind)));
     items.extend(workspace_items);
+    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut session_items = session::list_active(conn, workspace_id, sid)?;
+        session_items
+            .sort_by_key(|m| (authority_priority(&m.source_tier), kind_priority(&m.memory_kind)));
+        items.extend(session_items);
+    }
     if crate::ag::dev_log::track_a_enabled() {
         let ast_tokens: usize = items
             .iter()
             .map(|m| (m.content.chars().count() + 3) / 4)
             .sum();
         let user_count = items.iter().filter(|m| m.scope == "user").count();
-        let workspace_count = items.len().saturating_sub(user_count);
+        let session_count = items.iter().filter(|m| m.scope == "session").count();
+        let workspace_count = items.len().saturating_sub(user_count).saturating_sub(session_count);
         crate::ag::dev_log::emit(
             "AG_KNOWLEDGE",
             "INFO",
@@ -81,6 +89,7 @@ pub fn supply_with_trace(
                 "astEntryCount": items.len(),
                 "astUserEntryCount": user_count,
                 "astWorkspaceEntryCount": workspace_count,
+                "astSessionEntryCount": session_count,
                 "astTokens": ast_tokens,
                 "workspaceIsolated": true,
             })),
@@ -212,5 +221,36 @@ mod tests {
         assert_eq!(out[0].content, "人类手动写的关键事实");
         assert_eq!(out[1].source_tier, "auto");
         assert_eq!(out[1].content, "AI 自动记的偏好");
+    }
+
+    // covers: BR-AST-DATA-002
+    // covers: BR-AST-DATA-005
+    // 仅当 session_id 存在时并入 session 桶，顺序 user → workspace → session；None 时行为不变。
+    #[test]
+    fn supply_includes_session_bucket_only_when_session_id_present() {
+        let conn = fresh();
+        crate::ast::user::create_memory_detailed(&conn, "style", "全局风格", "t0").unwrap();
+        capture::capture_memory(&conn, "ws_sess", "fact", "项目事实", "t1").unwrap();
+        session::capture_session_memory(
+            &conn,
+            "ws_sess",
+            "s1",
+            "fact",
+            "会话临时事实",
+            "t2",
+            "explicit",
+        )
+        .unwrap();
+
+        let with_session = supply_with_trace(&conn, "ws_sess", None, Some("s1")).unwrap();
+        assert_eq!(with_session.len(), 3);
+        assert_eq!(with_session[0].scope, "user");
+        assert_eq!(with_session[1].scope, "workspace");
+        assert_eq!(with_session[2].scope, "session");
+        assert_eq!(with_session[2].content, "会话临时事实");
+
+        let without_session = supply(&conn, "ws_sess").unwrap();
+        assert_eq!(without_session.len(), 2);
+        assert!(without_session.iter().all(|m| m.scope != "session"));
     }
 }

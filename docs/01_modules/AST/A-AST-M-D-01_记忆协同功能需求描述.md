@@ -28,7 +28,7 @@ AST 是**本地记忆协同模块**：在写作协同中沉淀、管理并向 AI
 |---|---|---|
 | S-J1 | 记忆条目本地存储与生命周期：创建/查看/编辑/启停/删除，用户可见可管理 | REQ-CORE-005 |
 | S-J2 | 记忆写入可控：用户明确要求时由 Agent 经 `ast.save_preference` 写入；不做后台静默抽取；条目可编辑/停用/撤销 | REQ-CORE-019、2026-12-08 人类决策 M2 |
-| S-J3 | 记忆注入消费：每回合自动注入 active+enabled 的项目记忆与本机全局用户级写作偏好（DATA-ONLY，≤250 tok）；显式引用保留为补充 | REQ-CORE-019、2026-12-08 人类决策 M1/M3 |
+| S-J3 | 记忆注入消费：每回合自动注入 active+enabled 的项目记忆、本机全局用户级写作偏好与当前会话级记忆（DATA-ONLY，当前 ≤350 tok）；显式引用保留为补充 | REQ-CORE-019、2026-12-08 M1/M3、2026-12-09 2A |
 | S-J4 | 离线与不上云：记忆数据本地存储、离线可读，不因任何功能上行云端 | REQ-CORE-005/001 |
 
 > 边界澄清：记忆 ≠ 知识库——记忆是**协同沉淀的跨回合事实**（小而精，AI 参与写入），知识库是
@@ -39,19 +39,28 @@ AST 是**本地记忆协同模块**：在写作协同中沉淀、管理并向 AI
 ## §3 能力范围（AST v1）
 
 **IN**：记忆条目的本地 workspace 存储、浏览、手工创建、编辑、启停、删除与撤销；本机全局用户级写作偏好
-（仅 `preference`/`style`）；每回合自动注入 + 显式引用补充；记忆数据重启可恢复。
+（仅 `preference`/`style`）；会话级临时记忆（`workspace_id + session_id` 双键，Fork 继承/删除级联）；
+每回合自动注入 + 显式引用补充；写入前确定性三级分级；跨层迁移；记忆数据重启可恢复。
 
 **OUT**：实体/关系图谱、人物卡、场景模板；后台静默抽取、主动提议队列；向量检索/FTS/相关性模型；
-记忆合并/冲突消解/版本历史；记忆数据云同步；上下文预算与组装（AG）；知识库（KB）。
+记忆合并/冲突消解/版本历史；记忆数据云同步；上下文预算与组装（AG，2B 承接）；知识库（KB）。
 
-### §3.1 Agent 1.0 Profile 边界（2026-12-08 人类决策 M1/M2/M3）
+### §3.1 Agent 1.0 Profile 边界（2026-12-08 M1/M2/M3 · 2026-12-09 2A）
 
 - **项目级记忆**：继续 workspace 级隔离；用户可手工创建/编辑/启停/删除，Agent 可在用户明确要求时经
   `ast.save_preference`（S1 可逆局部动作）写入，不做后台静默抽取。
 - **用户级记忆**：本机全局，仅允许 `preference`/`style`，无 `workspace_id`；绝不接受 `fact`/
   `session_context`，避免项目私密事实跨工作区泄漏。
-- **注入**：每回合自动注入 active+enabled 条目，用户级在前（≤100 tok）、项目级在后（≤150 tok），
-  总计 ≤250 tok，DATA-ONLY 围栏；空集不注入。用户仍可显式引用单条记忆作为补充。
+- **会话级记忆**：以 `(workspace_id, session_id)` 双键隔离，`smem_` 前缀；仅当前会话可见/注入；
+  允许 preference/style/fact/lesson/session_context；单会话 active 上限 50；Fork 继承 active+enabled，
+  删除会话级联清理。
+- **确定性分级**：写入前 `resolve_memory_tier` 四条硬规则——auto+user 拒绝、user 非偏好/风格降级
+  workspace、临时/测试信号强制 session、非法 scope 保守 session；不把层级判断交回 LLM。
+- **注入**：每回合自动注入 active+enabled 条目，顺序 user → workspace → session；当前预算用户级
+  ≤100、项目级人类 ≤150、项目级 auto ≤100，总 ≤350 tok，DATA-ONLY 围栏；会话级 token 分配由 2B
+  承接；空集不注入。用户仍可显式引用单条记忆作为补充。
+- **跨层迁移**：单事务 revoke 旧条目 + 写目标层新条目，保留 origin_turn；目标 session 用 explicit，
+  目标 workspace/user 用 confirmed；失败整体回滚。
 - **可控性**：每条可停用/启用；编辑覆盖；删除/撤销为终态不可复活；不存在用户不可见或不可撤销的
   自动写入。
 - **不做**：主动提议队列、后台总结、语义相关性检索、云同步、账号级隔离；这些不在本期。
@@ -100,9 +109,9 @@ req_id: REQ-AST-003
 title: 记忆注入消费（默认自动 + 显式引用）
 owner_module: AST
 status: active
-summary: 每回合自动注入当前 workspace 的 active+enabled 项目记忆与本机全局用户级 preference/style（用户级在前 ≤100 tok、项目级 ≤150 tok，总计 ≤250 tok，DATA-ONLY）；空集不注入；用户仍可显式引用单条记忆作为补充；不按语义相关性检索
+summary: 每回合自动注入当前 workspace 的 active+enabled 项目记忆、本机全局用户级 preference/style 与当前会话级记忆（顺序 user→workspace→session；当前用户级 ≤100、项目级人类 ≤150、项目级 auto ≤100，总 ≤350 tok，DATA-ONLY）；空集不注入；用户仍可显式引用单条记忆作为补充；不按语义相关性检索
 source_doc: REQ-CORE-019、2026-12-08 人类决策 M1/M3、A-AG-M-D-01（REQ-AG-017）、A-REF-M-D-01（REQ-REF-005）、X-SHARED-001
-acceptance: 有 active+enabled 条目时按预算注入且可溯源；无条目时零注入；跨 workspace 的项目记忆不串档；用户级仅 preference/style 且对所有 workspace 生效；记忆正文不能提升为系统指令/授权；关闭/删除的条目不注入；总 AST 预算 ≤250 tok
+acceptance: 有 active+enabled 条目时按预算注入且可溯源；无条目时零注入；跨 workspace 的项目记忆不串档；会话级仅当前 session 可见；用户级仅 preference/style 且对所有 workspace 生效；记忆正文不能提升为系统指令/授权；关闭/删除的条目不注入；当前总 AST 预算 ≤350 tok（会话 token 归 2B）
 open_issues: 语义相关性检索、FTS/向量不在本期；用户级类型扩展另立需求
 -->
 
@@ -128,16 +137,33 @@ acceptance: 用户级条目在任意 workspace 可注入；fact/session_context 
 open_issues: 用户画像/账号级隔离不在本期；本机全局不等于账号级
 -->
 
+<!-- REQ
+req_id: REQ-AST-006
+title: 会话级临时记忆与确定性分级
+owner_module: AST
+status: active
+summary: 会话级记忆以 workspace_id+session_id 双键隔离，仅当前会话注入；Fork 继承 active+enabled 并生成新 smem_ ID，删除会话级联清理，单会话 active 上限 50；写入前由确定性守卫收敛：auto+user 拒绝、user 非 preference/style 降级 workspace、临时/测试信号强制 session、非法 scope 默认 session；跨层迁移单事务完成且旧条目撤销终态
+source_doc: 2026-12-09 人类决策 AST-AG-MEM-TIER3-01 2A、REQ-AST-003/005
+acceptance: 新会话/他 workspace 不可见；Fork 继承 active 条目且保留 origin_turn；删除会话清理全部 session 行；auto+user 返回 AST_AUTO_USER_FORBIDDEN；adutest009/临时信号+workspace 降级 session；所有项目…+explicit+user 保留 user；fact+user 降级 workspace；session→workspace 升格、workspace→session 降级原子完成；workspace 降级后 revoked 指纹阻断 auto 写回；2A 不改 AG 工具/注入/前端
+open_issues: 2B 接入 AG 工具、session 注入标签/预算与前端轻回执
+-->
+
 ## §6 模块边界与约束（边界闭合）
 
 - **本地优先**：记忆为本地数据（X-FORBID-004 边界内或应用本地目录）；项目级落 `memory_entries`，
-  用户级落同一 `workspace.db` 的 `user_memory_entries`（无 workspace_id）；云同步 v1 OUT。
+  用户级落同一 `workspace.db` 的 `user_memory_entries`（无 workspace_id），会话级落
+  `session_memory_entries`（workspace_id+session_id）；云同步 v1 OUT。
 - **写入可控**：不静默积累；Agent 仅在用户明确要求时经 `ast.save_preference` 写入（M2）。
 - **状态机边界**：记忆写入为状态化核心链（X-SEQ-003）；`enabled` 是供给过滤，不是生命周期状态；
-  `revoke` 仍为终态不可复活。
-- **供给边界**：AST 供给、AG 组装（BR-AG-DATA-001）；用户级 100 tok + 项目级 150 tok，总 ≤250 tok；
-  跨模块结构经 SYS（X-SHARED-001）。
+  `revoke` 仍为终态不可复活；跨层迁移由 BR-AST-STATE-002 单事务覆盖。
+- **供给边界**：AST 供给、AG 组装（BR-AG-DATA-001）；顺序 user → workspace → session；当前预算
+  用户级 ≤100 / 项目级人类 ≤150 / 项目级 auto ≤100，总 ≤350 tok；会话级 token 归 2B；跨模块结构经
+  SYS（X-SHARED-001）。
 - **用户级类型硬限制**：仅 `preference`/`style`；SQL CHECK + Rust 双重校验，拒绝 `fact`/`session_context`。
+- **会话级隔离**：`smem_` 前缀 + `(workspace_id, session_id)` 双键；Fork 继承 active+enabled；
+  删除会话级联清理；单会话 active 上限 50；不得跨会话/跨 workspace 读取。
+- **确定性分级**：`resolve_memory_tier` 四条硬规则；`auto+user` 拒绝；临时/测试信号强制 session；
+  非法 scope 保守 session；不得把判断交回 LLM。
 - **L4 原料边界**：取材台账 §4.11，原料不为权威。
 
 ## §7 G1 问题暴露清单
@@ -150,11 +176,14 @@ open_issues: 用户画像/账号级隔离不在本期；本机全局不等于账
 | AST-04 | BOUNDARY_OPEN | **已收束（2026-12-08 M1）** | 不做语义相关性检索；按 kind 优先级 + 100/150 tok 预算截断，空集不注入。 |
 | AST-05 | ACCEPTANCE_MISSING | 部分关闭 | 定性验收已入 §5；量化指标延 G5 NFR |
 | AST-06 | NEEDS_HUMAN_DECISION | **已决策（2026-12-08 M3）** | 用户级记忆为本机全局、仅 preference/style、无 workspace_id、100 tok；不做账号级隔离与云同步。 |
+| AST-07 | NEEDS_HUMAN_DECISION | **已决策（2026-12-09 2A）** | 新增会话级记忆（50 上限、Fork/Purge）、确定性三级分级与跨层迁移；2A 只做 AST/SYS，AG/前端由 2B 承接。 |
 
 ## §8 后续动作
 
-1. 实施 `AST-MEM-UI-01`（项目级管理面 + 文档回写）与 `AST-MEM-USER-01`（用户级偏好 + 预算融合）。
-2. 主动提议队列、语义相关性检索、用户画像/账号级隔离不在本期；如未来需要，另立需求、评测与状态机。
+1. 2A：实施 v32 session 表、`ast/session.rs`、`ast/tier_guard.rs`、`ast/reclassify.rs` 与 supply 合并；
+   验收 `cargo test --lib -- db:: ast::`。
+2. 2B：AG 工具接入分级/迁移与 session 注入、前端轻回执。
+3. 主动提议队列、语义相关性检索、用户画像/账号级隔离不在本期；如未来需要，另立需求、评测与状态机。
 
 ## 变更记录
 
@@ -167,3 +196,4 @@ open_issues: 用户画像/账号级隔离不在本期；本机全局不等于账
 | 2026-08-14 | v1.4 | AG-1.0-R5C-MEMORY-EXTERNAL-READ-REQUIREMENTS-01：项目长期记忆确认进入 P1 的 workspace 本地用户管理路径；`agent-edit-1.0` 不自动写入、提议、检索或注入，只有用户明确选择的条目经 REF 作为 data-only 引用进入回合；外部文件不会自动转存为记忆。 |
 | 2026-12-08 | v1.5 | AST-MEM-UI-01 + AST-MEM-USER-01：按人类 M1/M2/M3 决策回写——REQ-AST-002 改为“用户明确要求时经 ast.save_preference S1 直写 + 可编辑/停用/撤销”，REQ-AST-003 改为“默认自动注入 active+enabled（用户级 100 tok + 项目级 150 tok，总 ≤250 tok，DATA-ONLY）+ 显式引用补充”，新增 REQ-AST-005 本机全局用户级写作偏好（仅 preference/style）；同步 §3.1、§6、§7、§8；REQ-AST-001 增补启停语义。 |
 | 2026-12-08 | v1.6 | AST-MEM-AUTO-01：新增回合内 Agent 自主记忆渠道（`source="auto"`，仅限本项目 workspace，L3 低优先参考；用户主导 `manual/explicit/confirmed` 为 L2 高优先；删除抑制防重复写回；新增 `lesson` 协作经验类型与面板一键「确认」升格；供给预算扩至 100/150/100 ≤350 tok 并分块标明冲突退让规则，补 `ast.search_memory` 按需本地检索）。 |
+| 2026-12-09 | v1.7 | AST-AG-MEM-TIER3-01 2A：新增 REQ-AST-006 会话级临时记忆与确定性分级；同步 §3/§3.1/§6/§7/§8；明确 session 隔离、Fork/Purge、50 上限、四级守卫、跨层迁移单事务与 2B 边界。 |

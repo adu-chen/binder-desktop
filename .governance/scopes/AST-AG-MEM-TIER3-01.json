@@ -1,0 +1,39 @@
+{
+  "id": "AST-AG-MEM-TIER3-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类下达三层记忆架构 2A 指令，明确 session 持久化、tier_guard、reclassify、supply 合并与 cargo test db:: ast:: 验收；db v32 需 SYS 协助确认。",
+  "issue_trace": ".governance/issues/AST-AG-MEM-TIER3-01.md",
+  "scope_reason": "2A 仅 AST/SYS 存储与守卫层：v32 session_memory_entries、ast/session.rs、ast/tier_guard.rs、ast/reclassify.rs、ast/supply.rs session 桶；不改 AG 工具/注入预算/前端（2B）。",
+  "allowed_files": [
+    ".governance/issues/AST-AG-MEM-TIER3-01.md",
+    ".governance/scopes/AST-AG-MEM-TIER3-01.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md",
+    "docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md",
+    "docs/01_modules/AST/A-AST-M-S-01_记忆协同状态机设计.md",
+    "docs/01_modules/AST/A-AST-I-P-01_记忆协同接口协议.md",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/ast/mod.rs",
+    "src-tauri/src/ast/session.rs",
+    "src-tauri/src/ast/tier_guard.rs",
+    "src-tauri/src/ast/reclassify.rs",
+    "src-tauri/src/ast/supply.rs"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ag/**",
+    "src/components/ag/**",
+    "src/services/agService.ts",
+    "src-tauri/src/lib.rs"
+  ],
+  "stop_conditions": [
+    "SYS 未确认 v32 表结构前不得进入 PATCHING；本单以人类指令为确认依据，SYS 复核时如要求调整先回滚 v32。"
+  ],
+  "unresolved_items": [
+    "2B 需在 AG 工具/注入层接入 resolve_memory_tier、reclassify 与 session 桶标签/预算。",
+    "ADUS 由 governance:generate 统一刷新。"
+  ]
+}

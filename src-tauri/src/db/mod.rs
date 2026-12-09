@@ -632,6 +632,27 @@ const MIGRATIONS: &[Migration] = &[
               ALTER TABLE agent_sessions ADD COLUMN parent_session_id TEXT;
               ALTER TABLE agent_sessions ADD COLUMN forked_from_turn_id TEXT;",
     },
+    Migration {
+        version: 32,
+        // AST-AG-MEM-TIER3-01 2A（BR-AST-DATA-005）：会话级记忆容器。
+        // 与项目级 memory_entries、用户级 user_memory_entries 三表分离；source_tier 已在 v30 存在于
+        // 项目/用户表，本迁移只追加 session 表与索引，不改既有迁移。
+        sql: "CREATE TABLE IF NOT EXISTS session_memory_entries (
+                  entry_id     TEXT PRIMARY KEY,
+                  workspace_id TEXT NOT NULL,
+                  session_id   TEXT NOT NULL,
+                  memory_kind  TEXT NOT NULL,
+                  content      TEXT NOT NULL,
+                  origin_turn  TEXT NOT NULL,
+                  source_tier  TEXT NOT NULL DEFAULT 'explicit',
+                  status       TEXT NOT NULL DEFAULT 'active',
+                  enabled      INTEGER NOT NULL DEFAULT 1,
+                  created_at   INTEGER NOT NULL,
+                  revoked_at   INTEGER
+              );
+              CREATE INDEX IF NOT EXISTS idx_session_memory_ws_sess_status
+                  ON session_memory_entries(workspace_id, session_id, status, enabled);",
+    },
 ];
 
 fn now_millis() -> i64 {
@@ -1433,5 +1454,79 @@ mod tests {
         assert!(summary.contains("测试"));
         assert_eq!(density, Some(420));
         assert_eq!(count, 1);
+    }
+
+    // covers: BR-SYS-PERSIST-001
+    // covers: BR-AST-DATA-005
+    #[test]
+    fn migration_v32_adds_session_memory_entries() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 31);
+        assert_eq!(latest(), 32);
+        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        // 幂等复跑
+        assert_eq!(migrate(&mut conn).unwrap(), 32);
+
+        let columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('session_memory_entries')")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for expected in [
+            "entry_id",
+            "workspace_id",
+            "session_id",
+            "memory_kind",
+            "content",
+            "origin_turn",
+            "source_tier",
+            "status",
+            "enabled",
+            "created_at",
+            "revoked_at",
+        ] {
+            assert!(
+                columns.iter().any(|column| column == expected),
+                "session_memory_entries missing column {expected}"
+            );
+        }
+        let index_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master \
+                 WHERE type='index' AND name='idx_session_memory_ws_sess_status'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(index_count, 1);
+
+        conn.execute(
+            "INSERT INTO session_memory_entries \
+             (entry_id, workspace_id, session_id, memory_kind, content, origin_turn, created_at) \
+             VALUES ('smem_1','ws1','s1','fact','临时约定','t1',1)",
+            [],
+        )
+        .unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM session_memory_entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+
+        // 再次迁移不得重复建表/丢数据
+        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        let count_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM session_memory_entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count_after, 1);
+        let default_tier: String = conn
+            .query_row(
+                "SELECT source_tier FROM session_memory_entries WHERE entry_id='smem_1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(default_tier, "explicit");
     }
 }
