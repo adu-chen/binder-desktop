@@ -28,6 +28,14 @@ function fmtStatNum(n: number): string {
 /**
  * M1+M4 · 底部工作表标签栏（支持 `+` 新增工作表、双击重命名、右键删除）+ 选区实时汇总快显 + 缩放控制条。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-RB-ED-ED-EDIT-384
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=SheetTabBarProps | out=SheetTabBarSurface | does_not=own_db_truth
+ */
 export function SheetTabBar({
   sheets,
   activeSheetId,

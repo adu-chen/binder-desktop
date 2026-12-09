@@ -250,6 +250,14 @@ function resolveHighlightKeys(raw: string): string[] {
   return getValidAtlasKeys().has(normalized) ? [normalized] : [];
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-433
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawGeoMapSpec | out=NormalizedGeoMapSpec | does_not=own_decision
+ */
 export function normalizeGeoMapSpec(rawSpec: unknown): { ok: true; spec: GeoMapSpec } | { ok: false; message: string } {
   if (rawSpec === null || rawSpec === undefined) {
     return { ok: true, spec: { scope: "world" } };

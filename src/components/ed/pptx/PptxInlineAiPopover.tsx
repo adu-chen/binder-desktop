@@ -45,6 +45,14 @@ export const PPTX_AI_PRESETS: readonly PptxAiPreset[] = [
 ];
 
 /** 作用域判定：有选中对象锁对象，否则锁当前页；两者皆无则不可发起。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-435
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PptxSelectionState | out=PptxAiScope | does_not=own_decision
+ */
 export function resolvePptxAiScope(
   selectedObj: SlideObjectProjection | null,
   activeProjSlide: SlideProjection | null,

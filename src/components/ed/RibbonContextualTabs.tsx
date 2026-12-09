@@ -172,6 +172,14 @@ const FNPLOT_STROKE_WIDTHS = [1, 1.5, 2, 2.5, 3, 4, 5] as const;
 
 /** 从当前选区计算激活的动态上下文对象状态（纯函数）。
  *  非 DOCX 格式仅开放安全子集（如代码块），屏蔽 DOCX 专属对象样式面板，避免向 Markdown/HTML/TXT 写入非法属性。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-427
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorSelectionContext | out=RibbonContextKind | does_not=own_decision
+ */
 export function detectRibbonContext(
   editor: Editor | null,
   editFormat: "html" | "markdown" | "html_file" | "text" = "html",

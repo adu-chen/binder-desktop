@@ -67,6 +67,14 @@ const STYLE_FONT_OPTIONS = [
 const STYLE_SIZE_OPTIONS = [9, 10.5, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28];
 const STYLE_LINE_HEIGHT_OPTIONS = [1.15, 1.35, 1.5, 1.75, 2.0];
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-428
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorStyleState | out=BuiltinStyleIdOrNull | does_not=own_decision
+ */
 export function resolveActiveBuiltinStyleId(currentBlockValue: string): BuiltinStyleId {
   return BLOCK_TO_STYLE_ID[currentBlockValue] ?? "Normal";
 }

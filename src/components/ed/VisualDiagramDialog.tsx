@@ -40,6 +40,14 @@ export const DEFAULT_SVG_DIAGRAM_SPEC = `<svg xmlns="http://www.w3.org/2000/svg"
 </svg>`;
 
 /** 从图片节点 attrs 解析可二次编辑的视觉图示元数据（mermaid / svg / abc）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-429
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawDiagramSpec | out=VisualDiagramSpec | does_not=own_decision
+ */
 export function parseVisualDiagramSpec(
   visualKind: unknown,
   visualSpec: unknown,

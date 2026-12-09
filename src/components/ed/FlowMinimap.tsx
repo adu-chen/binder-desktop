@@ -10,6 +10,14 @@ const MAX_MINIMAP_HEIGHT_PX = 2200;
  * - 克隆主画布真实渲染 DOM 并等比缩放到侧栏宽度，还原标题、段落、表格与代码块的真实版面节奏；
  * - 实时叠加半透明可视区高亮框，支持点击任意位置或拖动滑框平滑定位主画布。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-386
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=FlowMinimapProps | out=FlowMinimapSurface | does_not=own_db_truth
+ */
 export function FlowMinimap({ docKey }: { docKey: string | null }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);

@@ -60,6 +60,14 @@ function patchInlineStyleProp(styleStr: string, prop: string, value: string): st
  * - 锚定于对象右上角外侧（近顶自动下翻），避免遮挡正文；
  * - 文本框/提示框处于内部打字态（editing）时自动收轻，不干扰文字输入。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-RB-ED-ED-EDIT-387
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ObjectFloatingToolbarProps | out=ObjectFloatingToolbarSurface | does_not=own_db_truth
+ */
 export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingToolbarProps) {
   const [model, setModel] = useState<ObjectToolbarModel | null>(null);
   const [position, setPosition] = useState<{ top: number; left: number; flipped: boolean } | null>(null);

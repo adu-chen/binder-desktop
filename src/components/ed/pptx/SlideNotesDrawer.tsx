@@ -1,5 +1,13 @@
 import type { PptxOp, SlideProjection } from "../../../services/docServicePptx";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-391
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=SlideNotesDrawerProps | out=SlideNotesDrawerSurface | does_not=own_db_truth
+ */
 export function SlideNotesDrawer({
   open,
   activeProjSlide,

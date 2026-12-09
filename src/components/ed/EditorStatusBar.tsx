@@ -41,6 +41,14 @@ export interface StatusMetrics {
  * 编辑器状态栏（ED-TOOLBAR-RIBBON-01）。
  * 只投影现有真实数据：保存态、分页、字数/光标、格式、解析/样式提示、缩放。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-001-RB-ED-ED-EDIT-385
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-001
+ * boundary: in=EditorStatusBarProps | out=EditorStatusBarSurface | does_not=own_db_truth
+ */
 export function EditorStatusBar({
   editor,
   metrics,

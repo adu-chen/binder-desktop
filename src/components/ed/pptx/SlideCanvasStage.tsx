@@ -147,6 +147,14 @@ interface CellEditState {
   value: string;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-389
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=SlideCanvasStageProps | out=SlideCanvasStageSurface | does_not=own_db_truth
+ */
 export function SlideCanvasStage({
   relPath: _relPath,
   displaySlide,

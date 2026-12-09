@@ -97,6 +97,14 @@ const PptxThumbItem = memo(function PptxThumbItem({
   );
 });
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-388
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=SlideThumbnailRailProps | out=SlideThumbnailRailSurface | does_not=own_db_truth
+ */
 export function SlideThumbnailRail({
   mode,
   onModeChange,

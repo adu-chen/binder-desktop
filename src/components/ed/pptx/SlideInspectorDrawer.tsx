@@ -347,6 +347,14 @@ function kindBadge(kind: string): string {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-390
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=SlideInspectorDrawerProps | out=SlideInspectorDrawerSurface | does_not=own_db_truth
+ */
 export function SlideInspectorDrawer({
   mode,
   onModeChange,

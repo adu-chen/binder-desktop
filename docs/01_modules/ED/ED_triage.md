@@ -3218,3 +3218,75 @@ codes: UTIL-ED-ED-EDIT-426
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-427
+文件: src/components/ed/RibbonContextualTabs.tsx
+分类: VALID_EMPTY
+原因: detectRibbonContext 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-428
+文件: src/components/ed/StylesGalleryDock.tsx
+分类: VALID_EMPTY
+原因: resolveActiveBuiltinStyleId 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-429
+文件: src/components/ed/VisualDiagramDialog.tsx
+分类: VALID_EMPTY
+原因: parseVisualDiagramSpec 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-430
+文件: src/components/ed/sheet/overlays/FormulaAutocomplete.tsx
+分类: VALID_EMPTY
+原因: extractActiveFunctionCall 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-431
+文件: src/components/ed/sheet/overlays/FormulaAutocomplete.tsx
+分类: VALID_EMPTY
+原因: extractFormulaTokenPrefix 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-432
+文件: src/components/ed/pptx/PptxRibbon.tsx
+分类: VALID_EMPTY
+原因: detectContextTab 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-433
+文件: src/services/edGeoMapRender.ts
+分类: VALID_EMPTY
+原因: normalizeGeoMapSpec 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-434
+文件: src/components/ed/exportTargets.ts
+分类: VALID_EMPTY
+原因: exportTargetsForPath 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-435
+文件: src/components/ed/pptx/PptxInlineAiPopover.tsx
+分类: VALID_EMPTY
+原因: resolvePptxAiScope 为纯判定/解析/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

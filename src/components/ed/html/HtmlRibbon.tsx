@@ -123,6 +123,14 @@ export interface HtmlRibbonProps {
   zoom: number;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-RB-ED-ED-EDIT-381
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlRibbonProps | out=HtmlRibbonSurface | does_not=own_db_truth
+ */
 export function HtmlRibbon(props: HtmlRibbonProps) {
   const [ribbonPinned, setRibbonPinned] = useState(true);
   const [activeTab, setActiveTab] = useState<HtmlRibbonTabId>("home");

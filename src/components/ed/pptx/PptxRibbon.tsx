@@ -205,6 +205,14 @@ const QUICK_SHAPES: Array<{
   { preset: "line", label: "直线", fill: "#475569" },
 ];
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-432
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PptxSelectionState | out=ContextTabKind | does_not=own_decision
+ */
 export function detectContextTab(obj: SlideObjectProjection | null): PptxContextTab | null {
   if (!obj) return null;
   if (obj.refId.kind === "picture") return "picture_format";
@@ -480,6 +488,14 @@ function resolveTransitionSpeed(value: string | null | undefined): "slow" | "med
   return "med";
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-382
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PptxRibbonProps | out=PptxRibbonSurface | does_not=own_db_truth
+ */
 export function PptxRibbon({
   fileName,
   activeTab,

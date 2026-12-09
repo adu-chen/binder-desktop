@@ -85,6 +85,14 @@ export const FORMULA_CATALOG: readonly FormulaFuncCatalogItem[] = [
 ];
 
 /** 从正在输入的公式中解析当前光标所处的函数调用上下文与第 N 个参数（前向栈扫描，准确处理未闭合字符串与多层嵌套调用）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-430
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FormulaAndCaret | out=ActiveFunctionCallOrNull | does_not=own_decision
+ */
 export function extractActiveFunctionCall(input: string): { fnName: string; argIndex: number } | null {
   if (!input.startsWith("=")) return null;
   const stack: Array<{ fnName: string | null; argIndex: number }> = [];
@@ -123,6 +131,14 @@ export function extractActiveFunctionCall(input: string): { fnName: string; argI
 }
 
 /** 从正在输入的公式末尾提取当前函数前缀（如 `=SUM(A1)+VL` -> `VL`）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-431
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FormulaAndCaret | out=FormulaTokenPrefix | does_not=own_decision
+ */
 export function extractFormulaTokenPrefix(input: string): string | null {
   if (!input.startsWith("=")) return null;
   const m = input.match(/([A-Za-z]+)$/);

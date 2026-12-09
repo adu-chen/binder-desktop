@@ -35,6 +35,14 @@ const REGULAR_TABS: ReadonlyArray<{ id: SheetRegularTab; label: string }> = [
 let persistedSheetRibbonPinned = false;
 let persistedSheetRegularTab: SheetRegularTab = "home";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-RB-ED-ED-EDIT-383
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=SheetRibbonProps | out=SheetRibbonSurface | does_not=own_db_truth
+ */
 export function SheetRibbon(props: SheetRibbonProps) {
   const {
     protectedSheet,
