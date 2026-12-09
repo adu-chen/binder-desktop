@@ -2,7 +2,7 @@
   "id": "GOV-WARN-RATCHET-01",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "VALIDATION",
-  "status": "IN_PROGRESS",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-09 人类「按顺序开工」，批准存量告警四层方案中的 L0（TERM_ORPHAN 规范对齐）与 L2（BLOCK_UNANNOTATED 基线棘轮）；L1 声明式豁免待批准口径。",
   "issue_trace": ".governance/issues/GOV-WARN-RATCHET-01.md",
@@ -21,5 +21,6 @@
   "unresolved_items": [
     "L1 声明式豁免（纯展示组件/透传工厂）需人类批准判定口径与批准人，未开工。",
     "L3 逐模块还债未排期；ED 模块 1037 条占 66%，应作为首个专项。"
-  ]
+  ],
+  "_archived_at": "2026-12-09T15:02:05.897Z"
 }

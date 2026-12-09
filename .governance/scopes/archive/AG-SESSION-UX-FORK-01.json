@@ -2,7 +2,7 @@
   "id": "AG-SESSION-UX-FORK-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "COMPLETED",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-08 人类裁决推进无限会话两单方案并由 SYS 预发 AG 组单 2 治理单（前端 UI 组件与单 1 后端文件零重叠，可按契约先行准备或紧接单 1 联调）。",
   "issue_trace": ".governance/issues/AG-SESSION-UX-FORK-01.md",
@@ -32,5 +32,6 @@
     "严禁在 Composer.tsx 或任何面板中出现“上下文即将到达上限 / 请切换新窗口”类红警提示。",
     "ag.compact_session 与 ag.fork_session 必须走 dispatch CommandRegistry，禁止新增直调 #[tauri::command]（守 A-SYS-I-P-02 §3.1）。"
   ],
-  "unresolved_items": []
+  "unresolved_items": [],
+  "_archived_at": "2026-12-09T15:02:05.895Z"
 }

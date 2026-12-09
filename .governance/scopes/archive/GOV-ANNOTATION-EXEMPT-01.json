@@ -2,7 +2,7 @@
   "id": "GOV-ANNOTATION-EXEMPT-01",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "VALIDATION",
-  "status": "COMPLETED",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-09 人类选定 L1 方案 B（声明式豁免表）并指令「落地」；豁免口径按方案 §4 六条，批准/复核机制按 §5（90 天复核）。",
   "issue_trace": ".governance/issues/GOV-ANNOTATION-EXEMPT-01.md",
@@ -21,5 +21,6 @@
   "unresolved_items": [
     "45 条豁免为机械判定（无 service/store/IPC/@GOV/term_ref），非人工逐条语义复核；建议优先抽查 SYS/shell 与 AG 条目。",
     "83 个大写组件落选（引用 service/store 77、含 @GOV 19、term_ref 7、IPC 5），仍计入存量债，进入 L3。"
-  ]
+  ],
+  "_archived_at": "2026-12-09T15:02:05.896Z"
 }

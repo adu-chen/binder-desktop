@@ -1,0 +1,21 @@
+{
+  "id": "GOV-ANCHOR-ALIGN-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "PENDING",
+  "confirmation": "PENDING",
+  "confirmation_basis": "2026-12-09 人类批准出提案；逐条确认后才可执行 @GOV 锚点下移/补标注。",
+  "issue_trace": ".governance/issues/GOV-ANCHOR-ALIGN-01.md",
+  "scope_reason": "修复 @GOV 锚点错位（84 条候选）：按块内是否提及符号名分高置信与待判两档，确认后下移或补标注。",
+  "allowed_files": [
+    ".governance/issues/GOV-ANCHOR-ALIGN-01.md",
+    ".governance/scopes/GOV-ANCHOR-ALIGN-01.json",
+    ".governance/block-unannotated-baseline.json"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "提案未执行：84 条候选中仅 3 条高置信，其余待人工确认块归属。",
+    "执行会改动业务源码注释，需人类逐条/分批确认。"
+  ]
+}

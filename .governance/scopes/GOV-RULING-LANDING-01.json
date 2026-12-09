@@ -1,0 +1,31 @@
+{
+  "id": "GOV-RULING-LANDING-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类裁决清单 ①A′ ②A ③A+owner ④A ⑤授权 ⑥A ⑦30 天 ⑧-⑪接受建议，授权一次性落地。",
+  "issue_trace": ".governance/issues/GOV-RULING-LANDING-01.md",
+  "scope_reason": "落地 2026-12-09 裁决：Issue Trace 格式统一（A′ 历史兼容）、L1 复核 30 天、钩子归属优先收敛、台账刷新、L0-2 只读提案。",
+  "allowed_files": [
+    ".governance/issues/GOV-RULING-LANDING-01.md",
+    ".governance/scopes/GOV-RULING-LANDING-01.json",
+    ".governance/issues/GOV-ANCHOR-ALIGN-01.md",
+    ".governance/scopes/GOV-ANCHOR-ALIGN-01.json",
+    ".governance/scopes/**",
+    ".governance/annotation-exemptions.json",
+    "ADU.md",
+    "ADP.md",
+    "scripts/issue_trace_format.mjs",
+    "scripts/audit_taskflow_governance.mjs",
+    "scripts/scope_lock_guard.mjs",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-X-R-03_规则层治理债务台账.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "L0-2 提案仅产出清单（84 条），未执行任何源码改动。",
+    "AG 用例基线断言 256 vs 257 属外部，未代为吸收。"
+  ]
+}

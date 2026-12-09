@@ -1,0 +1,124 @@
+# Issue Trace: GOV-ANCHOR-ALIGN-01
+
+- **Task ID**: `GOV-ANCHOR-ALIGN-01`
+- **Owner**: 治理组（GOV）
+- **Task Type**: `GOVERNANCE_CHANGE`
+- **Governance Phase**: `VALIDATION`
+- **Decision Basis**: 2026-12-09 人类批准 ⑤（L0-2 锚点修复授权出只读 proposal 清单）。
+- **状态**: 提案待确认。`confirmation: PENDING` —— 逐条确认后方可执行。
+
+## 1. 问题
+
+负空间扫描把"符号上方 5 行内有 @GOV 块结束"视为已标注。实测有 **84** 个导出符号的最近 @GOV
+位于第 6–30 行，多为「@GOV 锚在 interface/类型上、真正的组件或函数在其下方」，属**锚点错位**而非缺标注。
+
+## 2. 提案口径
+
+对每条候选，按证据分两档：
+
+- **高置信（块内提及符号名，3 条）**：把 @GOV 块下移至符号紧上方，不动内容；
+- **待判（81 条）**：需人工确认块的归属——两种动作二选一：
+  A) 块本就描述该符号 → 下移；
+  B) 块描述的是上方的类型/接口 → 保留原块，为该符号补标注（需先确认其规则归属）。
+
+清单为**只读提案**：未修改任何源码。确认后按档执行，并逐条复跑 audit。
+
+## 3. 候选清单
+
+| 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
+|---|---|---|---|---|---|
+| `src/components/ag/AgentPanel.tsx` | `classifyAgentGateError` | 89 | 19 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/MultiPageSpreadView.tsx` | `MultiPageSpreadView` | 17 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/PlainTextEditor.tsx` | `countPlainTextMetrics` | 57 | 16 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/PptxEditor.tsx` | `PptxEditor` | 204 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/SheetEditor.tsx` | `SheetEditor` | 297 | 26 | 是 | 下移 @GOV 至符号紧上方 |
+| `src/components/ed/docEncryption.ts` | `verifyDocPassword` | 31 | 29 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/edCommands.ts` | `canRunEdCommand` | 355 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/edCommands.ts` | `isEdCommandActive` | 362 | 22 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/edCommands.ts` | `listEdCommands` | 368 | 28 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/Pagination.ts` | `isPaginationSettledTransaction` | 334 | 21 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/Pagination.ts` | `paginationFailure` | 338 | 25 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/Pagination.ts` | `getPaginationPageCount` | 343 | 30 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/Pagination.ts` | `hasStandaloneCoverPage` | 362 | 12 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/Pagination.ts` | `resolveEffectiveLayoutMetadataForDoc` | 379 | 12 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/paginationFastPath.ts` | `singleInlineEditIndex` | 46 | 12 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/prosemirrorPerf.ts` | `withOriginalFindIndex` | 121 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/extensions/prosemirrorPerf.ts` | `withOriginalForChild` | 132 | 24 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/html/HtmlFindReplaceBar.tsx` | `HtmlFindReplaceBar` | 26 | 21 | 是 | 下移 @GOV 至符号紧上方 |
+| `src/components/ed/html/HtmlInlinePrompt.tsx` | `HtmlInlinePrompt` | 23 | 19 | 是 | 下移 @GOV 至符号紧上方 |
+| `src/components/ed/html/htmlSourceSync.ts` | `decodeHtmlText` | 29 | 24 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ed/richDocDiffAdapter.ts` | `collectDiffInsertedBlockIds` | 23 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/components/ws/MemoryPanel.tsx` | `MemoryPanel` | 70 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/diffCore/coordinator.ts` | `extractDiffTargetBlockIds` | 33 | 27 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/diffCore/coordinator.ts` | `analyzeDiffOverlap` | 110 | 16 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/diffCore/hostRegistry.ts` | `registerDiffHostAdapter` | 20 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/diffCore/hostRegistry.ts` | `unregisterDiffHostAdapter` | 30 | 23 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/diffCore/hostRegistry.ts` | `getDiffHostAdapter` | 37 | 30 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/documentLayout/pagination-sections.ts` | `effectiveTopPx` | 40 | 24 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxEngine/styleCascadeResolver.ts` | `normalizeOoxmlHex` | 33 | 29 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/adapters.ts` | `restoreHeaderFooterFieldTokens` | 67 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/blockAndObjectOps.ts` | `collectUsedIds` | 56 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/fingerprint.ts` | `fnv1a32Hex` | 23 | 18 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/schema.ts` | `createUniversalDocxSchema` | 21 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/schema.ts` | `parsePmDocFromJson` | 29 | 22 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/schema.ts` | `createHeadlessEditorState` | 34 | 27 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/sideDomains.ts` | `createDefaultSection` | 31 | 12 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/spanOps.ts` | `findBlockById` | 29 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/docxUde/state.ts` | `createUniversalState` | 46 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/htmlUde/codePane.tsx` | `HtmlUdeSplitPane` | 40 | 27 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/htmlUde/envelope.ts` | `inspectHtmlEnvelope` | 30 | 24 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/htmlUde/ops.ts` | `escapeHtmlText` | 41 | 24 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/htmlUde/vault.ts` | `parseHtmlEnvelope` | 25 | 16 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/pptxEngine/v2SessionStore.ts` | `getPptxV2Session` | 59 | 28 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/agService.ts` | `startTurn` | 1701 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/agentFloatBridge.ts` | `moveAgentSessionWindow` | 186 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/agentFloatBridge.ts` | `focusAgentSessionWindow` | 197 | 26 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/binderEvents.ts` | `emitBinderEvent` | 32 | 30 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/deService.ts` | `loadDiffDetails` | 368 | 30 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/deService.ts` | `loadPersistedDiffs` | 589 | 22 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/deService.ts` | `generateSampleDiff` | 774 | 25 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/deService.ts` | `acceptDiff` | 821 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/docService.ts` | `rewriteMediaSrc` | 293 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edHeadlessPm.ts` | `applyHeadlessReplaceBlock` | 197 | 29 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `triggerActiveSave` | 84 | 15 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `bindActiveEditorDocument` | 91 | 22 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `clearActiveEditorBinding` | 114 | 12 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `getActiveEditorBinding` | 121 | 19 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `isActiveEditorBoundTo` | 125 | 23 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `findTopBlockSnapshotById` | 354 | 28 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `setActiveDocumentContent` | 498 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `getCursorRef` | 541 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edLocate.ts` | `getSelectionRef` | 555 | 27 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edService.ts` | `ensureHeadlessSession` | 1545 | 13 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/edUdeBridge.ts` | `getEditorUdeState` | 66 | 23 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/prvService.ts` | `printCurrentWindow` | 124 | 22 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/prvService.ts` | `openHtmlPreview` | 185 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/surfaceRenderContract.ts` | `resolveSurfaceAuditContract` | 192 | 18 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/surfaceRenderContract.ts` | `resolveSurfaceCaptureTarget` | 204 | 30 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/uiCommandRegistry.ts` | `scheduleUiActionAvailabilitySync` | 259 | 20 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/uiCommandRegistry.ts` | `registerUiCommandHandler` | 269 | 30 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/workspaceService.ts` | `loadRecentWorkspaces` | 216 | 28 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `listDirtyXlsxSessions` | 397 | 22 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `readXlsxSessionRange` | 519 | 12 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `undoXlsxSession` | 548 | 16 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `redoXlsxSession` | 552 | 20 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `closeXlsxSession` | 571 | 14 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `applyXlsxStyleBatch` | 628 | 25 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `duplicateXlsxSheet` | 692 | 26 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `addXlsxSheet` | 718 | 17 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `renameXlsxSheet` | 722 | 21 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `deleteXlsxSheet` | 730 | 29 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `colIndexToLetters0` | 782 | 17 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/services/xlsxService.ts` | `formatA1Address` | 794 | 29 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+| `src/xlsxEngine/v2SessionStore.ts` | `getXlsxV2Session` | 74 | 28 | 否 | 待判：确认块归属后下移，或为符号补标注 |
+
+## 4. 验收
+
+- 执行后 `BLOCK_UNANNOTATED` 应下降（每条有效修复 -1）；
+- 若符号改为补标注，必须绑定真实规则，不得为过 audit 挂空规则；
+- 执行后同步下调基线（`npm run governance:baseline`）。
+
+## Scope Lock
+
+- 允许修改（确认后）：上述清单涉及的前端源文件、`.governance/issues/GOV-ANCHOR-ALIGN-01.md`、`.governance/scopes/GOV-ANCHOR-ALIGN-01.json`、`.governance/block-unannotated-baseline.json`。
+- 禁止修改：`AGENTS.md` / `ADU.md` / `ADP.md` / `CLAUDE.md` / `governance.config.json` / APC；Rust 源码。

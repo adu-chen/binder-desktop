@@ -25,5 +25,6 @@
     "macOS 真机待验：hideWindow 隐去/恢复时序（200ms 合成器窗口）、screencapture 框选/窗口/全屏实拍、屏幕录制权限首启弹窗；标注器在真实 Retina 截屏上的指针精度与导出清晰度。",
     "标注器确认路径的单测依赖 jsdom 替身（Image onload / canvas.toBlob / Blob.arrayBuffer），真机像素合成仍需人工确认。",
     "本单未登记进 .governance/active_scope.json（禁改项），audit 归属需由 SYS 统一登记。"
-  ]
+  ],
+  "_archived_at": "2026-12-09T15:02:05.896Z"
 }

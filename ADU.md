@@ -1149,6 +1149,15 @@ term_ref: TERM-[链路缩写]-[三位序号], TERM-[链路缩写]-[三位序号]
 人类可对特定改动明确豁免 @GOV 标注或轻量化治理流程；
 豁免须记入 triage 报告或 Task Runtime Report 的 `unresolved_items`，不得隐式省略。
 
+**纯展示组件的声明式豁免（2026-12-09 起）：**
+
+经人类批准的纯展示组件登记到 `.governance/annotation-exemptions.json`，
+以 `文件 + symbol` 精确键声明，禁止通配；审计在负空间扫描中跳过这些符号。
+
+- 与 §5.3.1 标注延期**语义不同**：延期是"该标但暂缓"，豁免是"本就不要求"，不得混用；
+- 复核周期 30 天（`review_by`）；过期、符号补上 @GOV、文件或符号消失，任一发生即 `ANNOTATION_EXEMPTION_STALE` 判红；
+- 豁免表结构损坏判红（fail-closed），不因"读不懂"而放行。
+
 ### 4.4 codes 字段：复合映射 ID 规范
 
 复合映射ID的含义：
@@ -1828,9 +1837,35 @@ VALIDATING 阶段（ADP）：对本次 `changed_files` 命中的每个 @GOV 块�
 - 只修改文档
 - 只修改日志语句
 
-### 6.2 十一项格式
+### 6.2 格式（2026-12-09 裁决）
 
-AI 必须按顺序输出全部十一项，不得跳过。
+**新写 Issue Trace 必须使用「四段 + Scope Lock」：**
+
+```
+## 1. 任务目标与范围
+## 2. 涉及模块与静态规则
+## 3. 允许修改与禁止触碰边界
+## 4. 验证计划
+
+## Scope Lock
+
+- 允许修改：`路径`、`路径`
+- 禁止修改：`路径`
+```
+
+- Scope Lock 也可写 `- 允许修改：见 .governance/scopes/<ID>.json`，以机器可读 Scope 为准；
+- 允许/禁止两侧都必须显式声明；禁止侧确无内容时写"无"。
+
+**历史格式继续有效，不要求重写：**
+
+- ADU 十一项（用户可见症状 / 入口点 / 相关规则 / … / 验证计划）；
+- 更早英文格式（`Expected Behavior` / `Allowed Files` / `Validation Commands`）；
+- 以 `Task Runtime Report` 结尾的早期 trace。
+
+引擎对上述三类历史格式一律接受；只有存在 Scope Lock 时才执行范围越界校验。
+新代码不再产生历史格式，历史文件不得为对齐格式而批量重写。
+
+**填写要点（可选，深入溯源时使用；由原十一项降级而来）：**
 
 **1. 用户可见症状**
    用户观察到什么现象？1-3 句话。
@@ -1936,3 +1971,4 @@ Issue Trace 完成后，必须产出文件范围结论，作为 ADP Scope Lock �
 | 2026-08-26 | v1.23 | CHAIN 集成测试契约闭环：§3.2 模板补充必填单数字段 `integration_test`，明确统一测试可被多条真实覆盖链路复用；§5.6 移除 deferred enforcement 说明，与生成器及只读 audit 的实际检测能力对齐。 |
 | 2026-09-03 | v1.24 | 补全 RULE 退役真源：新增可选 `status: active \| superseded`，明确 R/X 文档所有权、ADUS 派生状态、活动引用阻断以及退役规则的 owner/测试豁免。 |
 | 2026-12-07 | v1.25 | GOV-RULES-ALIGN-01 规则层自检优化：① 立项为 AGENTS.md、CLAUDE.md 退役为兼容指针（前言/名词定义/§0.2/§2.1/§2.2）；② §0.2 接入前提补齐 REQ/REQ_MAP/STATE_MACHINE 标注块与 test_governance_path / product_capability_path；③ §2.2 文档编号新增大类 `I`、类型 `S/V/L` 与 APC 扩展机制，文档头新增可选 `治理成熟度` 字段；④ §4.2 改为"五个必填 + 一个可选"；⑤ §4.3 CHAIN_ENTRY_UNANNOTATED 改述为覆盖式检测；⑥ §4.6 删除 `error_flow=silent_*`、补全 EFFECT 四子类型/UTIL 必填 key；⑦ §5.6 补 `governance` 层级与 `system_validation` 关系、integration_test 对 planned/superseded 豁免；⑧ §5.7 语义审计按 changed_files 裁剪并与 §2.6 口径统一；⑨ §6.1 只读治理审计不再强制 Issue Trace；⑩ §3.1 规则序号起点改 001；⑪ §3.2 澄清 status / registry_status 双字段并移除 REQ_MAP 过时 deferred 标注；⑫ §3.3 新增 RULE planned 前置期豁免（enforcement: pending）；⑬ 去除三处引用 ADP 已删除 Gate 的悬空引用。 |
+| 2026-12-09 | v1.26 | ① §6.2 格式裁决：新写 Issue Trace 改为「四段 + Scope Lock」，原十一项降级为填写要点，历史三类格式（十一项/英文/TRR）继续接受且不重写；② §4.3 新增纯展示组件声明式豁免（`annotation-exemptions.json`，30 天复核、陈旧即红、损坏 fail-closed）。 |

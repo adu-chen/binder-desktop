@@ -35,6 +35,7 @@ import {
   ruleSourceStatus,
 } from './rule_lifecycle.mjs';
 import { computeOwnership } from './scope_ownership.mjs';
+import { parseIssueScope, validateIssueTrace } from './issue_trace_format.mjs';
 import {
   compareBlockBaseline,
   countUnannotatedByModule,
@@ -783,5 +784,71 @@ describe('Annotation Exemptions（L1）', () => {
     const dup = validateAnnotationExemptions({ schema: 1, entries: [entry, { ...entry, reason: 'dup' }] });
     expect(dup.valid).toBe(false);
     expect(dup.errors.join(' ')).toContain('duplicates');
+  });
+});
+
+describe('Issue Trace 格式（2026-12-09 裁决）', () => {
+  const newTrace = `# Issue Trace: X
+
+## 1. 任务目标与范围
+做点什么。
+
+## 2. 涉及模块与静态规则
+- BR-X-DATA-001
+
+## 3. 允许修改与禁止触碰边界
+见下。
+
+## 4. 验证计划
+- npm run test:governance
+
+## Scope Lock
+
+- 允许修改：\`src/a.ts\`、\`src/b.ts\`。
+- 禁止修改：\`src/c.ts\`。
+`;
+
+  const legacyEleven = `# Issue Trace: Y
+
+## 1. 用户可见症状
+现象。
+
+## 11. 验证计划
+跑测试。
+`;
+
+  it('接受四段 + Scope Lock 新格式', () => {
+    const result = validateIssueTrace(newTrace);
+    expect(result.ok).toBe(true);
+    expect(result.format).toBe('scope-section');
+    expect(result.scope.allowedFiles).toEqual(['src/a.ts', 'src/b.ts']);
+    expect(result.scope.forbiddenFiles).toEqual(['src/c.ts']);
+  });
+
+  it('接受 ADU 十一项历史格式（无 Scope Lock，grandfathered）', () => {
+    const result = validateIssueTrace(legacyEleven);
+    expect(result.ok).toBe(true);
+    expect(result.scope).toBeNull();
+  });
+
+  it('缺目标段或验证段必须报错', () => {
+    expect(validateIssueTrace('# x\n\n## 1. 目标\n无验证').errors).toContain('missing-validation-section');
+    expect(validateIssueTrace('# x\n\n## 9. 验证计划\n无目标').errors).toContain('missing-goal-section');
+  });
+
+  it('Scope Lock 只允许一侧、另一侧委托 Scope 文件时视为 scope-reference', () => {
+    const delegated = `## 1. 任务目标与范围\nx\n\n## 4. 验证计划\ny\n\n## Scope Lock\n\n- 允许修改：见 \`.governance/scopes/S-01.json\`。\n`;
+    const result = validateIssueTrace(delegated);
+    expect(result.ok).toBe(true);
+    expect(result.format).toBe('scope-reference');
+    expect(result.scope.scopeRef).toBe('.governance/scopes/S-01.json');
+  });
+
+  it('ADP 代码块的 forbidden_files 单行标量可被解析', () => {
+    const adp = `## Scope Lock\n\n\`\`\`\ntask_type: CODE_CHANGE\nallowed_files:\n  - src/a.ts\nforbidden_files: ADU/ADP / src/b.ts\nconfirmation: YES\n\`\`\`\n`;
+    const scope = parseIssueScope(adp);
+    expect(scope.allowedFiles).toEqual(['src/a.ts']);
+    expect(scope.forbiddenFiles).toEqual(['ADU/ADP', 'src/b.ts']);
+    expect(scope.confirmation).toBe('YES');
   });
 });

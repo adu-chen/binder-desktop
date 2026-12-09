@@ -2,7 +2,7 @@
   "id": "SYS-AG-SESSION-FOUNDATION-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "COMPLETED",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-08 人类拍板推进无限会话优化两单方案，要求 SYS 先行落地 Wave 0 契约与 Schema 底座并向 AG 组发出并行开发治理单。",
   "issue_trace": ".governance/issues/SYS-AG-SESSION-FOUNDATION-01.md",
@@ -20,5 +20,6 @@
   ],
   "forbidden_files": [],
   "stop_conditions": [],
-  "unresolved_items": []
+  "unresolved_items": [],
+  "_archived_at": "2026-12-09T15:02:05.897Z"
 }

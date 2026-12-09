@@ -2,7 +2,7 @@
   "id": "AG-SESSION-INFINITY-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "COMPLETED",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-08 人类裁决推进无限会话两单方案并由 SYS 发出 AG 组开发治理单（依赖 Wave 0 SYS-AG-SESSION-FOUNDATION-01 冻结的 v31 Schema）。",
   "issue_trace": ".governance/issues/AG-SESSION-INFINITY-01.md",
@@ -31,5 +31,6 @@
     "不得新增冷历史 FTS 索引或 recall_session_history 工具。",
     "不得修改 Composer.tsx / TaskRunDock.tsx（归单 2 AG-SESSION-UX-FORK-01，确保零冲突）。"
   ],
-  "unresolved_items": []
+  "unresolved_items": [],
+  "_archived_at": "2026-12-09T15:02:05.894Z"
 }

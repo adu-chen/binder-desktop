@@ -10,7 +10,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "AG",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ag/ScreenCaptureAnnotatorDialog.tsx",
@@ -20,7 +20,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "AG",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/brand/BinderMark.tsx",
@@ -30,7 +30,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/brand/BinderWordmark.tsx",
@@ -40,7 +40,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/ChartDataModal.tsx",
@@ -50,7 +50,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/ChartDataModal.tsx",
@@ -60,7 +60,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/RulerChrome.tsx",
@@ -70,7 +70,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/RulerChrome.tsx",
@@ -80,7 +80,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/UnsavedChangesDock.tsx",
@@ -90,7 +90,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/edToolbarParts.tsx",
@@ -100,7 +100,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/edToolbarParts.tsx",
@@ -110,7 +110,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/edToolbarParts.tsx",
@@ -120,7 +120,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/editorToolbarIcons.tsx",
@@ -130,7 +130,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/markdown/MarkdownSourceView.tsx",
@@ -140,7 +140,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/pptx/PptxAiOutlineDialog.tsx",
@@ -150,7 +150,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/FormulaBar.tsx",
@@ -160,7 +160,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/SheetCanvasViewport.tsx",
@@ -170,7 +170,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/SheetPromptDialog.tsx",
@@ -180,7 +180,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/overlays/ConditionalFormatManager.tsx",
@@ -190,7 +190,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/overlays/FilterPopover.tsx",
@@ -200,7 +200,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/overlays/FormulaAutocomplete.tsx",
@@ -210,7 +210,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/overlays/GridContextMenu.tsx",
@@ -220,7 +220,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/overlays/SheetInlineAssistPopover.tsx",
@@ -230,7 +230,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/overlays/SortDialog.tsx",
@@ -240,7 +240,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/AiDiffTab.tsx",
@@ -250,7 +250,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/ChartFormatTab.tsx",
@@ -260,7 +260,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/DataTab.tsx",
@@ -270,7 +270,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/FormulasTab.tsx",
@@ -280,7 +280,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/HomeTab.tsx",
@@ -290,7 +290,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/InsertTab.tsx",
@@ -300,7 +300,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/PageLayoutTab.tsx",
@@ -310,7 +310,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/TableDesignTab.tsx",
@@ -320,7 +320,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ed/sheet/ribbon/ViewTab.tsx",
@@ -330,7 +330,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/prv/pptxChartRenderer.tsx",
@@ -340,7 +340,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "PRV",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/prv/pptxSlideRenderer.tsx",
@@ -350,7 +350,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "PRV",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/settings/SettingsModal.tsx",
@@ -360,7 +360,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/shell/AppTitleBar.tsx",
@@ -370,7 +370,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/shell/ContextMenu.tsx",
@@ -380,7 +380,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/shell/LeftRail.tsx",
@@ -390,7 +390,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/shell/PaneHideButton.tsx",
@@ -400,7 +400,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/shell/Splitter.tsx",
@@ -410,7 +410,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ui/ContextMenu.tsx",
@@ -420,7 +420,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ui/Dialog.tsx",
@@ -430,7 +430,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ui/Popover.tsx",
@@ -440,7 +440,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     },
     {
       "file": "src/components/ui/Toast.tsx",
@@ -450,7 +450,7 @@
       "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
-      "review_by": "2027-03-09"
+      "review_by": "2027-01-08"
     }
   ]
 }

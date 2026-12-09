@@ -20,6 +20,7 @@ import {
   loadScopeRegistry,
   matchesAnyPattern,
 } from './scope_registry.mjs';
+import { computeOwnership } from './scope_ownership.mjs';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 
@@ -48,10 +49,10 @@ const active = registry.active;
 // 空闲态（active_scope_id=null）：按 ADP §1.2 放行 CODE_CHANGE_MINOR / DOC_ONLY；
 // 已登记并行 Scope 的 forbidden_files 仍然阻断。
 if (!active) {
-  for (const scope of registry.parallel || []) {
-    if (matchesAnyPattern(rel, scope.forbidden_files)) {
-      block(`文件 ${rel} 命中已登记并行 Scope ${scope.id ?? '(unnamed)'} 的 forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
-    }
+  // 归属优先：被任一并行 Scope 有效认领的文件不再被兄弟 Scope 判 forbidden（DEBT-GOV-014）。
+  const idleOwnership = computeOwnership([rel], registry.parallel || []);
+  if (idleOwnership.forbidden.includes(rel)) {
+    block(`文件 ${rel} 无归属且命中已登记并行 Scope 的 forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
   }
   allow();
 }
@@ -66,13 +67,11 @@ if (rel === ACTIVE_SCOPE_REL || rel === scopesDir || rel.startsWith(`${scopesDir
 
 const scopeLabel = `${active.id ?? active.scope_id ?? '(unnamed)'}${process.env.BINDER_SCOPE_ID ? ' [BINDER_SCOPE_ID]' : ''}`;
 
-// 已登记并行 Scope 与活跃 Scope 共同构成允许集合；forbidden 一票否决。
+// 已登记并行 Scope 与活跃 Scope 共同构成允许集合；forbidden 按「单 Scope 内优先、跨 Scope 间 owned 优先」判定。
 const scopes = [active, ...(registry.parallel || [])];
-
-for (const scope of scopes) {
-  if (matchesAnyPattern(rel, scope.forbidden_files)) {
-    block(`文件 ${rel} 命中 Scope ${scope.id ?? '(unnamed)'} 的 forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
-  }
+const ownership = computeOwnership([rel], scopes);
+if (ownership.forbidden.includes(rel)) {
+  block(`文件 ${rel} 无归属且命中 Scope 的 forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
 }
 
 const confirmation = String(active.confirmation || '').toUpperCase();

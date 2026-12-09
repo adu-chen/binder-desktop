@@ -30,16 +30,17 @@
 
 | 编号 | 类别 | 债务摘要 | 偿还触发 | 状态 |
 |------|------|----------|----------|------|
-| DEBT-GOV-001 | 存量 | 1357 个导出符号无 `@GOV`（负空间存量），且 audit 恒 `passed` | 随模块业务改动分批消化；先加数量基线 | OPEN |
+| DEBT-GOV-001 | 存量 | 1528 个导出符号无 `@GOV`（负空间存量，已扣除 45 条声明式豁免）；基线棘轮已上线，只降不升 | 按模块基线分批消化；新增即红 | OPEN（棘轮已上线） |
 | DEBT-GOV-002 | 引擎 | 规则前置期（`planned`）豁免未进引擎，`BR-SYS-DATA-004` 仍为硬编码豁免 | 引擎改造窗口 | OPEN |
 | DEBT-GOV-003 | 引擎 | boundary 必填 key（`does_not=` / `effect=` 子类型 / UTIL `own_decision`）未校验 | 下次改 boundary 校验 | OPEN |
 | DEBT-GOV-004 | 引擎 | Scope 钩子 fail-open 无补偿：`SCOPE_GUARD_DEGRADED` 与空闲态指针不一致 fail-closed 未实现 | scope 脚本改造 | OPEN |
 | DEBT-GOV-005 | 引擎 | 三处隐式豁免：`CLIENT_OUT_OF_SCOPE_RULES`、`GOVERNED_DIRS`、`EXEMPT_HEADER` 文本豁免 | 豁免迁注册表 | OPEN |
-| DEBT-GOV-006 | 格式 | Issue Trace 三方格式不一致：ADU 十一项 / 引擎四段英文 / 实践四段中文（存量 414 份） | 人类裁决后一次性迁移 | OPEN |
-| DEBT-GOV-007 | 引擎 | 语义审计候选 767 条；ADU 已改为 changed_files 裁剪，引擎仍输出全量且无过滤参数 | audit 增加 `--files` 过滤 | OPEN |
+| DEBT-GOV-006 | 格式 | Issue Trace 三方格式不一致：ADU 十一项 / 引擎四段英文 / 实践四段中文 | — | **CLOSED**（2026-12-09 裁决 A′：新写四段+Scope Lock，历史三类格式兼容且不重写；引擎校验已对齐） |
+| DEBT-GOV-007 | 引擎 | 语义审计候选 820 条；ADU 已改为 changed_files 裁剪，引擎仍输出全量且无过滤参数 | audit 增加 `--files` 过滤（A-2） | OPEN |
 | DEBT-GOV-008 | 卫生 | 生成器按内容计算列宽，任一新单元格变长都会让整张表重新 padding，产生大量非语义 diff | — | **CLOSED**（取消列宽对齐 + 单元格级等价校验） |
 | DEBT-GOV-009 | 卫生 | 全库其他台账仍存在变更记录日期倒序/版本重复 | 触达该台账时顺带修 | OPEN |
-| DEBT-GOV-014 | 引擎 | 并行 Scope 的 `forbidden_files` 全局一票否决：多个在飞工作包互相把对方目录列为 forbidden 时，登记即互相锁死，只能全部退化为空闲态 | 承接单 `GOV-AUDIT-FORBIDDEN-01`（归属优先 + 纯函数单测） | OPEN |
+| DEBT-GOV-014 | 引擎 | 并行 Scope 的 `forbidden_files` 全局一票否决：多个在飞工作包互相把对方目录列为 forbidden 时，登记即互相锁死，只能全部退化为空闲态 | 承接单 `GOV-AUDIT-FORBIDDEN-01`（归属优先 + 纯函数单测） | **CLOSED**（2026-12-09 钩子改用共享 `scope_ownership`，与审计单真值） |
+| DEBT-GOV-015 | 引擎 | L2 基线棘轮只覆盖前端 TS/TSX，Rust 导出符号不在基线内（依赖 orphan/chain-entry 等既有门禁） | 需要 Rust 侧扫描器与基线后单独立项 | OPEN（显式延期） |
 | DEBT-GOV-010 | 规则 | 文档编号枚举缺 `I/S/V/L`（47 份 A 档文档落在枚举外） | — | **CLOSED**（ADU v1.25 §2.2） |
 | DEBT-GOV-011 | 规则 | ADUS 文档头 `CORE-GOV-01` 不符 §2.2，上游约束 `CORE-GOV-00` 悬空 | — | **CLOSED**（本轮改为 `CORE-C-R-01`） |
 | DEBT-GOV-012 | 规则 | 三处引用 ADP 已删除的 Gate（`GOVERNANCE_UPDATE_GATE` / `VALIDATION_GATE` / `TRACE_GATE`） | — | **CLOSED**（ADU v1.25 §4/§5/§6） |
@@ -135,3 +136,4 @@ A-3 纯文档、A-2 / A-4 为只增不改的工具链补充；
 | 2026-12-07 | v1.2 | DEBT-GOV-008 结清并更正判据：复核发现生成器早已具备 `contentChanged()` 时间戳过滤与跳过写盘（原"A-1 时间戳 churn"不成立，属误判），真实缺陷是 `mdTable()` 按内容计算列宽导致整表重排。修复为取消列宽对齐；ADUS 体积 1,736,770 B → 609,757 B，3,262 个表格数据行单元格逐行等价，空跑 `generate` 不写盘。 |
 | 2026-12-08 | v1.3 | 新增 DEBT-GOV-014：并行 Scope 的 forbidden 全局否决导致在飞工作包无法同时登记（提交前治理收口时实证：8 个 Scope 一旦登记即互相锁死，审计全部报 WORKTREE_CHANGE_FORBIDDEN）；本轮改以空闲态 + 合并 Scope 记录完成提交。 |
 | 2026-12-08 | v1.4 | ① DEBT-GOV-014 单开承接单 `GOV-AUDIT-FORBIDDEN-01`（归属优先口径：owned 文件不再被兄弟 Scope 判 forbidden，抽 `scripts/scope_ownership.mjs` 纯函数并补单测；ADP 措辞修正待单独授权）；② 新增 §4 提交留痕，登记 `8fcfb232` 中 BillingSettingsView.tsx 的归属偏差，不 rewrite 历史。 |
+| 2026-12-09 | v1.5 | ① DEBT-GOV-006 结清：人类裁决 A′（新写四段+Scope Lock，历史十一项/英文/TRR 兼容不重写），ADU §6.2 与引擎校验同步；② DEBT-GOV-014 结清：编辑钩子改用共享 `scope_ownership` 归属优先；③ DEBT-GOV-001 数字刷新为 1528（含 45 条声明式豁免）、DEBT-GOV-007 刷新为 820；④ 新增 DEBT-GOV-015：L2 棘轮暂不覆盖 Rust（显式延期）。 |

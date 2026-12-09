@@ -2,7 +2,7 @@
   "id": "GOV-RATCHET-HARDEN-01",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "VALIDATION",
-  "status": "IN_PROGRESS",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-09 人类「实现 l2 修复」，授权修掉 L2 的五条局限中属本层的三条（基线 fail-closed 校验、governance:baseline CLI、UNMAPPED 显性化）。",
   "issue_trace": ".governance/issues/GOV-RATCHET-HARDEN-01.md",
@@ -22,5 +22,6 @@
   "unresolved_items": [
     "L2 局限 ①（只覆盖前端 TS/TSX，不含 Rust）与 ②（@GOV 锚点 5 行窗口的 83 个候选）不在本单范围，分别需要新立项与 L0-2 人工确认。",
     "当前工作树存在他人未提交增量（PaneHideButton.tsx + AG 新用例），导致棘轮 +1 与 AG 用例基线断言不符；应由所属工作包自行处理。"
-  ]
+  ],
+  "_archived_at": "2026-12-09T15:02:05.897Z"
 }

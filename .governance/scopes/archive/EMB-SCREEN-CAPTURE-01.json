@@ -23,5 +23,6 @@
     "macOS 真机待验：screencapture 框选/窗口/全屏实拍效果、屏幕录制权限弹窗与首启授权流程、多屏/高分屏裁剪与 Retina 尺寸。",
     "本单未登记进 .governance/active_scope.json（该文件禁改），audit 归属需由 SYS 统一登记后收口。",
     "截屏为同步阻塞调用，经 #[tauri::command(async)] 在异步运行时执行；若未来出现并发截屏需求应改为 spawn_blocking。"
-  ]
+  ],
+  "_archived_at": "2026-12-09T15:02:05.895Z"
 }

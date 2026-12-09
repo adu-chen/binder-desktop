@@ -18,6 +18,7 @@ import {
 } from './triage_registry.mjs';
 import { loadScopeRegistry, matchesAnyPattern } from './scope_registry.mjs';
 import { computeOwnership } from './scope_ownership.mjs';
+import { validateIssueTrace } from './issue_trace_format.mjs';
 import {
   compareBlockBaseline,
   countUnannotatedByModule,
@@ -294,30 +295,32 @@ function runIssueScopeAudit(relativeIssuePath) {
 
   const issueContent = readText(relativeIssuePath);
 
-  // 优先解析 ADP §3.1 Scope Lock 块；缺失时回退到旧版英文标题（向后兼容）
-  const scopeBlock = parseScopeLockBlock(issueContent);
-  let allowedFiles, forbiddenFiles, confirmation;
-  if (scopeBlock) {
-    allowedFiles = parseScopeLockList(scopeBlock, 'allowed_files');
-    forbiddenFiles = parseScopeLockList(scopeBlock, 'forbidden_files');
-    confirmation = (parseScopeLockField(scopeBlock, 'confirmation') || '').toUpperCase();
-  } else {
-    allowedFiles = extractIssueList(issueContent, 'Allowed Files');
-    forbiddenFiles = extractIssueList(issueContent, 'Forbidden Files');
-    confirmation = 'YES'; // 旧版无 confirmation 门禁，视为已确认
+  // 2026-12-09 裁决：新格式 = 实践四段 + Scope Lock；历史格式（ADU 十一项 / 英文 / TRR）继续接受。
+  const issueFormat = validateIssueTrace(issueContent);
+  const issueScope = issueFormat.scope;
+  let allowedFiles = issueScope ? issueScope.allowedFiles : [];
+  let forbiddenFiles = issueScope ? issueScope.forbiddenFiles : [];
+  if (issueScope && issueScope.scopeRef) {
+    // 「见 .governance/scopes/<ID>.json」：以被引用 Scope 的机器可读声明为准。
+    try {
+      const referenced = JSON.parse(readText(issueScope.scopeRef));
+      allowedFiles = Array.isArray(referenced.allowed_files) ? referenced.allowed_files : allowedFiles;
+      forbiddenFiles = Array.isArray(referenced.forbidden_files) ? referenced.forbidden_files : forbiddenFiles;
+    } catch {
+      addFinding('OWNER_MISSING', 'Issue Trace references an unreadable Scope file', { issue: relativeIssuePath, scope: issueScope.scopeRef });
+    }
   }
+  const confirmation = (issueScope && issueScope.confirmation)
+    ? String(issueScope.confirmation).toUpperCase()
+    : 'YES'; // 无 Scope Lock 的历史 trace 视为已确认
   const changedFiles = getChangedFiles();
-  const malformedFields = [];
-
-  if (allowedFiles.length === 0) malformedFields.push('allowed_files');
-  if (forbiddenFiles.length === 0) malformedFields.push('forbidden_files');
-  if (!sectionHasText(issueContent, 'Expected Behavior')) malformedFields.push('Expected Behavior');
-  if (!sectionHasText(issueContent, 'Validation Commands')) malformedFields.push('Validation Commands');
+  const malformedFields = [...issueFormat.errors];
+  const scopeEnforceable = Boolean(issueScope && (issueScope.hasAllowed || issueScope.scopeRef));
 
   for (const field of malformedFields) {
     addFinding('ISSUE_TRACE_MALFORMED', 'Issue Trace is missing a required non-empty section', { issue: relativeIssuePath, field });
   }
-  addCheck({ name: 'Issue Trace structure', status: malformedFields.length === 0 ? 'passed' : 'failed', issue: relativeIssuePath, malformed_fields: malformedFields });
+  addCheck({ name: 'Issue Trace structure', status: malformedFields.length === 0 ? 'passed' : 'failed', issue: relativeIssuePath, format: issueFormat.format, malformed_fields: malformedFields });
 
   // confirmation 必须为 YES 才允许文件改动（ADP §3.1：PENDING 时不得修改文件）
   if (confirmation !== 'YES' && changedFiles.length > 0) {
@@ -325,11 +328,13 @@ function runIssueScopeAudit(relativeIssuePath) {
   }
   addCheck({ name: 'Scope Lock confirmation', status: confirmation === 'YES' ? 'passed' : (changedFiles.length === 0 ? 'passed' : 'failed'), confirmation: confirmation || null });
 
-  for (const file of changedFiles) {
-    const isForbidden = matchesAny(file, forbiddenFiles);
-    const isAllowed = matchesAny(file, allowedFiles);
-    if (!isForbidden && isAllowed) continue;
-    addFinding('SCOPE_OVERREACH', isForbidden ? 'File matches Issue Trace forbidden scope' : 'File is outside Issue Trace allowed scope', { file, issue: relativeIssuePath });
+  if (scopeEnforceable) {
+    for (const file of changedFiles) {
+      const isForbidden = matchesAny(file, forbiddenFiles);
+      const isAllowed = matchesAny(file, allowedFiles);
+      if (!isForbidden && isAllowed) continue;
+      addFinding('SCOPE_OVERREACH', isForbidden ? 'File matches Issue Trace forbidden scope' : 'File is outside Issue Trace allowed scope', { file, issue: relativeIssuePath });
+    }
   }
   addCheck({
     name: 'Issue Trace scope',

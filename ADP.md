@@ -238,8 +238,8 @@ forbidden(f)           = unowned(f) && ∃S: forbidden(S, f)
 未归属（`WORKTREE_CHANGE_UNOWNED`）或未归属且命中 `forbidden_files`（`WORKTREE_CHANGE_FORBIDDEN`）
 时 fail-closed，exit 1 并列出文件；空闲态只告警。该门禁用于阻断「多包混写 + 假绿灯」。
 
-编辑时刻钩子（`scripts/scope_lock_guard.mjs`）仍按目标文件逐条判定 `forbidden_files`；
-归属优先口径以本门禁为准，两者收敛见 DEBT-GOV-014 后续单。
+编辑时刻钩子（`scripts/scope_lock_guard.mjs`）使用与审计门禁相同的归属口径
+（共享 `scripts/scope_ownership.mjs`）：钩子只阻断「无归属且命中 forbidden」的文件。
 
 **编辑时刻强制（可选钩子）：**
 
@@ -461,3 +461,4 @@ unresolved_items:
 | 2026-06-09 | v0.9 | 编辑时刻强制：§3.1 新增 PreToolUse 钩子说明与 `.governance/active_scope.json`（Scope Lock 机器可读镜像）schema，对应 scripts/scope_lock_guard.mjs 与 .claude/settings.json 钩子配置 |
 | 2026-08-01 | v0.10 | TEST-GOVERNANCE-01：VALIDATING 接入动态变更影响选择器；Runtime Report 新增 test_impact；明确 TEST_ONLY 直选、可执行变更失败关闭及测试/验证证据分离 |
 | 2026-12-07 | v0.11 | GOV-RULES-ALIGN-01：CLAUDE.md 退役，§0/§3.1/§7 会话入口统一为 AGENTS.md；§3.1 fail-open 补充补偿口径（`SCOPE_GUARD_DEGRADED`、空闲态指针不一致 fail-closed，enforcement: pending 见 DEBT-GOV-004）；修正 v0.9 版本号重复（原 2026-08-01 条目改 v0.10） |
+| 2026-12-09 | v0.12 | DEBT-GOV-014 收敛：编辑时刻钩子改用共享 `scripts/scope_ownership.mjs` 的归属优先口径，与审计门禁单真值一致；§3.1 相应说明更新。 |
