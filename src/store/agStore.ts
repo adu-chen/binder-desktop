@@ -465,6 +465,14 @@ function appendTextSegment(segments: TurnSegment[] | undefined, chunk: string): 
   return [...list, { kind: "text", text: chunk }];
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-019
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=NoInput | out=EmptyComposerDraft | does_not=own_decision
+ */
 export function emptyComposerDraft(): AgentComposerDraft {
   return {
     doc: { type: "doc", content: [{ type: "paragraph" }] },
@@ -614,11 +622,27 @@ function mapSession(id: string, fn: (s: AgSession) => AgSession) {
 }
 
 /** 取活动会话（恒存在：关闭最后一个标签会自动新建）。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-QUERY-AG-AG-TURN-075
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=AgState | out=ActiveAgSession | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function activeSession(s: AgState): AgSession {
   return s.sessions.find((x) => x.id === s.activeSessionId) ?? s.sessions[0];
 }
 
 /** 窗口打开态唯一真源：右侧停靠槽（最多 1 个）或独立悬浮窗集合。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-QUERY-AG-AG-TURN-076
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=AgStateAndSessionId | out=WindowOpenBoolean | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function isSessionWindowOpen(s: AgState, sessionId: string): boolean {
   return s.dockedSessionId === sessionId || s.floatingSessionIds.includes(sessionId);
 }
@@ -1390,6 +1414,14 @@ export const agStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-020
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=LeftAndRightValues | out=ShallowEqualBoolean | does_not=own_decision
+ */
 export function shallowEqual<T>(a: T, b: T): boolean {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
@@ -1423,6 +1455,14 @@ export interface SessionTurnState {
 }
 
 /** 唯一会话级回合状态选择器（结构不变量）：统一 Composer / QueueDock / EditQueueBar / DiffCard 的运行态判断。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-QUERY-AG-AG-TURN-077
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=AgStateAndSessionId | out=SessionTurnState | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function selectSessionTurnState(state: AgState, targetSessionId?: string): SessionTurnState {
   const session = targetSessionId
     ? (state.sessions.find((s) => s.id === targetSessionId) ?? activeSession(state))
@@ -1451,11 +1491,27 @@ export function selectSessionTurnState(state: AgState, targetSessionId?: string)
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-RB-AG-AG-TURN-015
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=NoInput | out=AgStateProjection | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function useAgStore(): AgState {
   return useSyncExternalStore(agStore.subscribe, agStore.getSnapshot);
 }
 
 /** 细粒度选择器订阅：支持自定义 isEqual（默认 Object.is，可传 shallowEqual），仅在投影值真正变化时触发重渲。 */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-RB-AG-AG-TURN-016
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=SelectorAndEquality | out=SelectedAgStateValue | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function useAgStoreSelector<T>(
   selector: (state: AgState) => T,
   isEqual: (a: T, b: T) => boolean = Object.is,

@@ -23,6 +23,14 @@ import { devTrace } from "./feDevLog";
 
 export type LegacyBlockRef = { relPath: string; blockId: string; text: string; start?: number; end?: number };
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-015
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=LegacyBlockRefGroups | out=MergedBlockRefList | does_not=own_decision
+ */
 export function mergeLegacyBlockRefs(...groups: LegacyBlockRef[][]): LegacyBlockRef[] {
   const seen = new Set<string>();
   return groups.flat().filter((reference) => {
@@ -219,6 +227,14 @@ export async function dispatchCall<T>(command: string, params: Record<string, un
 }
 
 /** 列指定文档的块（ag.list_blocks），供块级引用选择。 */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-008-QUERY-AG-AG-TURN-072
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-008
+ * boundary: in=DocumentRelPath | out=DocBlockList | does_not=own_db_truth | consumer=BR-AG-DATA-008
+ */
 export async function listDocBlocks(relPath: string): Promise<DocBlock[]> {
   const openDocSnapshots = await collectOpenDocSnapshotsReady();
   const r = await dispatchCall<{ blocks: DocBlock[] }>("ag.list_blocks", { relPath, openDocSnapshots });
@@ -234,10 +250,26 @@ function isActiveSessionLoading(e: unknown): boolean {
   return code === "AG_ACTIVE_SESSION_LOADING";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-016
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=Milliseconds | out=DelayElapsed | does_not=own_decision
+ */
 export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-017
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=EditorBindingAndTarget | out=BindingMatchBoolean | does_not=own_decision
+ */
 export function bindingMatches(
   binding: ReturnType<typeof getActiveEditorBinding>,
   relPath: string | null,
@@ -255,6 +287,14 @@ export function bindingMatches(
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-115
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=OptionalEditorStoreSnapshot | out=FlushedEditorState | effect=memory | does_not=own_db_truth | consumer=BR-AG-STATE-001
+ */
 export function flushBoundActiveEditor(ed = edStore.getSnapshot()): void {
   const binding = getActiveEditorBinding();
   if (!binding || bindingMatches(binding, ed.openPath, ed.loadSeq, ed.editFormat, ed.contentFormat)) return;
@@ -368,6 +408,14 @@ function pendingPreviewFacts(
 /**
  * M3-WP3.2：汇总本会话最近 3 条已裁决（accepted / rejected）DiffCard 的精简品味回流摘要，
  * 仅传递短文本摘要，不复制文档正文、不跨会话泄漏。
+ */
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-008-QUERY-AG-AG-TURN-073
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-008
+ * boundary: in=SessionId | out=AdjudicationFeedbackFacts | does_not=own_db_truth | consumer=BR-AG-DATA-008
  */
 export function collectAdjudicationFeedbackFacts(sessionId: string): AgentDiffFeedbackFactV2[] {
   const adjudicated = deStore.getSnapshot().diffs.filter(
@@ -519,6 +567,14 @@ export function collectAgentContextV2(
   return { snapshots, facts };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-018
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=SelectionSnapshotAndTarget | out=SelectionFactValidation | does_not=own_decision
+ */
 export function validateSelectionFact(
   snapshot: AgentOpenDocSnapshot | undefined,
   selection: { blockId: string; start?: number; end?: number },
@@ -646,6 +702,14 @@ export function collectOpenDocSnapshots(target?: ActiveDocTarget): AgentOpenDocS
   return edStore.getOpenSnapshots("active_editor_session").map(applyDocxUdeVersionTruth);
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-008-QUERY-AG-AG-TURN-074
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-008
+ * boundary: in=OptionalActiveDocTarget | out=OpenDocSnapshotList | does_not=own_db_truth | consumer=BR-AG-DATA-008
+ */
 export async function collectOpenDocSnapshotsReady(target?: ActiveDocTarget): Promise<OpenDocSnapshot[]> {
   const startedAt = Date.now();
   for (;;) {
