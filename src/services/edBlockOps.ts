@@ -32,6 +32,14 @@ function semanticBlockType(node: PMNode): string {
 }
 
 /** ProseMirror Block 节点指纹；与 UDE 无头引擎共用唯一规范算法，不包含易漂移的文档位置。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-245
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PmBlockNodeOrJson | out=BlockFingerprint | does_not=own_decision
+ */
 export function fingerprintBlockNode(node: PMNode | Record<string, unknown>): string {
   return computeCanonicalBlockFingerprint(node);
 }
@@ -114,6 +122,14 @@ function projectMarks(node: PMNode): AgentEditableBlockSnapshot["marks"] {
  * 所有带 blockId 的节点都提供上下文；只有不处于表格、且不含图片/结构节点的 textblock
  * 具备 replace_node 能力。列表项和列表容器因此只作为层级上下文，其段落子节点才是可写目标。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-246
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDoc | out=AgentEditableBlockSnapshotList | does_not=own_decision
+ */
 export function projectAgentEditableBlocksFromPmDoc(doc: PMNode): AgentEditableBlockSnapshot[] {
   const blocks: AgentEditableBlockSnapshot[] = [];
   doc.descendants((node, pos, _parent, ordinal) => {
@@ -156,6 +172,14 @@ export function projectAgentEditableBlocksFromPmDoc(doc: PMNode): AgentEditableB
   return blocks;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-419
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=ActiveEditorOrNull | out=AgentEditableBlockSnapshotList | does_not=own_decision
+ */
 export function projectAgentEditableBlocks(editor: Editor | null): AgentEditableBlockSnapshot[] {
   if (!editor) return [];
   return projectAgentEditableBlocksFromPmDoc(editor.state.doc);
@@ -234,6 +258,14 @@ function parseStructuredBlockOperation(value: unknown): StructuredBlockOperation
 }
 
 /** 解析后端已校验并补齐 beforeNode 的 BlockOperation Diff 投影。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-247
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=UnknownPayload | out=StructuredBlockEditPayloadOrNull | does_not=own_decision
+ */
 export function parseStructuredBlockEditPayload(value: unknown): StructuredBlockEditPayload | undefined {
   if (!isRecord(value) || value.payloadVersion !== 1 || !isRecord(value.base) || !Array.isArray(value.operations)) {
     return undefined;
@@ -598,6 +630,14 @@ function comparePreparedOperations(
 }
 
 /** 只读预检；拒绝前用于在后端进入 rejected 终态之前报告结构冲突。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-QUERY-ED-ED-EDIT-420
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorAndStructuredPayload | out=ValidationResult | does_not=own_decision
+ */
 export function validateStructuredBlockOperations(
   editor: Editor,
   payload: StructuredBlockEditPayload,
@@ -613,18 +653,42 @@ export function validateStructuredBlockOperations(
  * 原子应用 BlockOperation：先完成整批锚、类型、指纹、attrs 和 schema 校验，再按位置倒序写入同一
  * ProseMirror transaction；任一项失败时不 dispatch，LogicalState 保持不变。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-448
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorAndStructuredBlockPayload | out=StructuredBlockApplyResult | effect=memory | does_not=own_conflict_policy
+ */
 export function applyStructuredBlockOperations(
   editor: Editor,
   payload: StructuredBlockEditPayload,
   direction: "forward",
   currentBase: { sessionVersion: number; contentHash: string },
 ): StructuredBlockApplyResult;
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-449
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorAndStructuredBlockPayload | out=StructuredBlockApplyResult | effect=memory | does_not=own_conflict_policy
+ */
 export function applyStructuredBlockOperations(
   editor: Editor,
   payload: StructuredBlockEditPayload,
   direction: "reverse",
   currentBase?: undefined,
 ): StructuredBlockApplyResult;
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-450
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorAndStructuredBlockPayload | out=StructuredBlockApplyResult | effect=memory | does_not=own_conflict_policy
+ */
 export function applyStructuredBlockOperations(
   editor: Editor,
   payload: StructuredBlockEditPayload,

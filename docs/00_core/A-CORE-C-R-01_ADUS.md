@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:48:48.702Z -->
+<!-- 最后生成时间：2026-12-09T17:50:29.963Z -->
 
 ### 模块编码表
 
@@ -1694,9 +1694,16 @@
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-416 | QUERY | BR-ED-DATA-004 | src/components/ed/Editor.tsx | 1005 | - |
 | BR-CORE-STATE-001-RB-ED-ED-EDIT-356, BR-ED-STATE-003-RB-ED-ED-EDIT-356 | RB | BR-CORE-STATE-001, BR-ED-STATE-003 | src/components/ed/Editor.tsx | 1087 | - |
 | BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121 | EFFECT | BR-ED-DATA-012 | src/components/ed/Editor.tsx | 1879 | - |
+| UTIL-ED-ED-EDIT-261 | UTIL | [] | src/components/ed/EditorToolbar.tsx | 626 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100 | EFFECT | BR-ED-DATA-003 | src/components/ed/HeaderFooterInlineBar.tsx | 36 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | BR-ED-DATA-003, BR-DOC-DATA-002 | src/components/ed/HeaderFooterRichEditor.tsx | 13 | - |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099 | EFFECT | BR-ED-DATA-003 | src/components/ed/HorizontalRuler.tsx | 239 | - |
+| UTIL-ED-ED-EDIT-255 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 82 | - |
+| UTIL-ED-ED-EDIT-256 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 96 | - |
+| UTIL-ED-ED-EDIT-257 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 110 | - |
+| UTIL-ED-ED-EDIT-258 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 125 | - |
+| UTIL-ED-ED-EDIT-259 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 159 | - |
+| UTIL-ED-ED-EDIT-260 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 173 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099 | EFFECT | BR-ED-DATA-003 | src/components/ed/HorizontalRuler.tsx | 287 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | BR-ED-DATA-010, BR-PRV-DATA-004 | src/components/ed/HtmlCanvasEditor.tsx | 82 | PRV-VIEW |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | BR-ED-DATA-001, BR-ED-DATA-003 | src/components/ed/ImageMoveControls.tsx | 47 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-320 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-013 | src/components/ed/MultiPageSpreadView.tsx | 2 | - |
@@ -1726,6 +1733,13 @@
 | BR-SYS-DATA-012-RB-ED-ED-EDIT-346 | RB | BR-SYS-DATA-012 | src/components/ed/editorHostRegistry.ts | 54 | PRV-VIEW |
 | BR-SYS-DATA-012-GUARD-ED-ED-EDIT-347, BR-ED-STATE-001-GUARD-ED-ED-EDIT-347 | GUARD | BR-SYS-DATA-012, BR-ED-STATE-001 | src/components/ed/editorHostRegistry.ts | 83 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-001 | DATA | BR-ED-DATA-001 term_ref: TERM-ED-001 | src/components/ed/extensions/BlockIdExtension.ts | 133 | - |
+| UTIL-ED-ED-EDIT-248 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 194 | - |
+| UTIL-ED-ED-EDIT-249 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 206 | - |
+| UTIL-ED-ED-EDIT-250 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 218 | - |
+| UTIL-ED-ED-EDIT-251 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 230 | - |
+| UTIL-ED-ED-EDIT-252 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 275 | - |
+| UTIL-ED-ED-EDIT-253 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 291 | - |
+| UTIL-ED-ED-EDIT-254 | UTIL | [] | src/components/ed/extensions/ColumnChart.ts | 374 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-154, BR-DOC-DATA-002-DATA-ED-ED-EDIT-154 | DATA | BR-ED-DATA-001, BR-DOC-DATA-002 term_ref: TERM-ED-017 | src/components/ed/extensions/CoverPage.ts | 6 | - |
 | BR-ED-DATA-009-DATA-ED-ED-EDIT-026 | DATA | BR-ED-DATA-009 term_ref: TERM-ED-009 | src/components/ed/extensions/EmbeddedComponent.ts | 34 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 | - |
@@ -2051,6 +2065,14 @@
 | UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 286 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 356 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 375 | - |
+| UTIL-ED-ED-EDIT-245 | UTIL | [] | src/services/edBlockOps.ts | 36 | - |
+| UTIL-ED-ED-EDIT-246 | UTIL | [] | src/services/edBlockOps.ts | 126 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | BR-ED-DATA-005 | src/services/edBlockOps.ts | 176 | - |
+| UTIL-ED-ED-EDIT-247 | UTIL | [] | src/services/edBlockOps.ts | 262 | - |
+| BR-ED-DATA-001-QUERY-ED-ED-EDIT-420 | QUERY | BR-ED-DATA-001 | src/services/edBlockOps.ts | 634 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-448 | EFFECT | BR-ED-DATA-001 | src/services/edBlockOps.ts | 657 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-449 | EFFECT | BR-ED-DATA-001 | src/services/edBlockOps.ts | 671 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-450 | EFFECT | BR-ED-DATA-001 | src/services/edBlockOps.ts | 685 | - |
 | BR-CORE-STATE-001-API-ED-ED-EDIT-355 | API | BR-CORE-STATE-001 | src/services/edDraft.ts | 22 | - |
 | UTIL-ED-ED-EDIT-240 | UTIL | [] | src/services/edDraft.ts | 56 | - |
 | BR-CORE-STATE-001-API-ED-ED-EDIT-356 | API | BR-CORE-STATE-001 | src/services/edDraft.ts | 72 | - |
@@ -3853,6 +3875,10 @@
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134 | EFFECT | ED-EDIT | src/docxUde/spanOps.ts | 16 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135 | EFFECT | ED-EDIT | src/docxUde/state.ts | 31 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145 | DATA | ED-EDIT | src/docxUde/types.ts | 6 |
+| BR-ED-DATA-001-QUERY-ED-ED-EDIT-420 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 634 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-448 | EFFECT | ED-EDIT | src/services/edBlockOps.ts | 657 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-449 | EFFECT | ED-EDIT | src/services/edBlockOps.ts | 671 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-450 | EFFECT | ED-EDIT | src/services/edBlockOps.ts | 685 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-155, BR-AG-DATA-018-RB-ED-ED-EDIT-155 | RB | ED-EDIT, AG-TOOL | src/services/edGeoMapRender.ts | 342 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120 | EFFECT | ED-EDIT, DE-DIFF | src/services/edHeadlessPm.ts | 168 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024 | QUERY | ED-EDIT | src/services/edImageOps.ts | 251 |
@@ -3889,7 +3915,7 @@
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-114, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-114 | EFFECT | ED-EDIT | src/components/ed/CommentsPanel.tsx | 277 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100 | EFFECT | ED-EDIT | src/components/ed/HeaderFooterInlineBar.tsx | 36 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | ED-EDIT | src/components/ed/HeaderFooterRichEditor.tsx | 13 |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099 | EFFECT | ED-EDIT | src/components/ed/HorizontalRuler.tsx | 239 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099 | EFFECT | ED-EDIT | src/components/ed/HorizontalRuler.tsx | 287 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | ED-EDIT | src/components/ed/ImageMoveControls.tsx | 47 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | ED-EDIT | src/components/ed/MultiPageSpreadView.tsx | 18 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | ED-EDIT | src/components/ed/NotesEditorPanel.tsx | 43 |
@@ -4073,6 +4099,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 312 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
 
 #### BR-ED-DATA-005 term_ref: TERM-ED-006
 
@@ -6322,6 +6349,23 @@
 | UTIL-ED-ED-EDIT-242 | src/services/edDraft.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-244 | src/services/edDraft.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-243 | src/services/edDraft.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-245 | src/services/edBlockOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-246 | src/services/edBlockOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-247 | src/services/edBlockOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-248 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-249 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-250 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-251 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-252 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-253 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-254 | src/components/ed/extensions/ColumnChart.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-255 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-256 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-257 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-258 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-259 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-260 | src/components/ed/HorizontalRuler.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-261 | src/components/ed/EditorToolbar.tsx | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

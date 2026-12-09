@@ -78,18 +78,42 @@ export function createDragGuide(axis: "v" | "h", anchorRect: DOMRect) {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-255
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PixelsValue | out=CentimeterLabel | does_not=own_decision
+ */
 export function formatCm(px: number): string {
   const cm = px / PX_PER_CM;
   return `${(Math.round(cm * 100) / 100).toFixed(2)} cm`;
 }
 
 /** 按 left → center → right → decimal 顺序循环切换制表位对齐方式。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-256
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TabStopAlignment | out=NextTabStopAlignment | does_not=own_decision
+ */
 export function cycleTabStopAlign(val: TabStop["val"]): TabStop["val"] {
   const idx = TAB_STOP_CYCLE.indexOf(val);
   return TAB_STOP_CYCLE[(idx + 1) % TAB_STOP_CYCLE.length];
 }
 
 /** 按 none → dot → hyphen → underscore 顺序循环切换制表位前导符。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-257
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TabStopLeader | out=NextTabStopLeader | does_not=own_decision
+ */
 export function cycleTabStopLeader(leader?: TabStop["leader"]): NonNullable<TabStop["leader"]> {
   const current = leader ?? "none";
   const idx = TAB_LEADER_CYCLE.indexOf(current);
@@ -97,6 +121,14 @@ export function cycleTabStopLeader(leader?: TabStop["leader"]): NonNullable<TabS
 }
 
 /** 将 CSS 长度字符串（px / pt / em / cm）解析为近似像素值，无法解析返回 0。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-258
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CssLengthValue | out=PixelsValue | does_not=own_decision
+ */
 export function parseCssLengthPx(raw: unknown): number {
   if (typeof raw === "number" && Number.isFinite(raw)) return raw;
   if (typeof raw !== "string") return 0;
@@ -123,12 +155,28 @@ export function parseCssLengthPx(raw: unknown): number {
 }
 
 /** 标尺拖拽吸附到网格（默认 4px；Alt 键禁用吸附）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-259
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PixelsAndSnapFlag | out=SnappedPixels | does_not=own_decision
+ */
 export function snapRulerPx(px: number, snap = true): number {
   if (!Number.isFinite(px)) return 0;
   return snap ? Math.round(px / RULER_SNAP_PX) * RULER_SNAP_PX : Math.round(px);
 }
 
 /** 限幅左缩进、右缩进与首行缩进，确保正文区至少保留 RULER_MIN_BODY_PX 宽度。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-260
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RulerIndentsAndBodyWidth | out=ClampedRulerIndents | does_not=own_decision
+ */
 export function clampRulerIndents(
   raw: RulerIndents,
   bodyWidth: number,

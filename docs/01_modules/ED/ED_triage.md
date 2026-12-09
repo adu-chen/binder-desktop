@@ -1762,3 +1762,139 @@ codes: UTIL-ED-ED-EDIT-243
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-245
+文件: src/services/edBlockOps.ts
+分类: VALID_EMPTY
+原因: fingerprintBlockNode 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-246
+文件: src/services/edBlockOps.ts
+分类: VALID_EMPTY
+原因: projectAgentEditableBlocksFromPmDoc 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-247
+文件: src/services/edBlockOps.ts
+分类: VALID_EMPTY
+原因: parseStructuredBlockEditPayload 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-248
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: normalizeChartType 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-249
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: getStylePresetDef 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-250
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: getPaletteDef 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-251
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: normalizeChartData 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-252
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: syncColumnsFromMatrix 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-253
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: transposeChartData 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-254
+文件: src/components/ed/extensions/ColumnChart.ts
+分类: VALID_EMPTY
+原因: renderChartSvg 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-255
+文件: src/components/ed/HorizontalRuler.tsx
+分类: VALID_EMPTY
+原因: formatCm 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-256
+文件: src/components/ed/HorizontalRuler.tsx
+分类: VALID_EMPTY
+原因: cycleTabStopAlign 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-257
+文件: src/components/ed/HorizontalRuler.tsx
+分类: VALID_EMPTY
+原因: cycleTabStopLeader 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-258
+文件: src/components/ed/HorizontalRuler.tsx
+分类: VALID_EMPTY
+原因: parseCssLengthPx 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-259
+文件: src/components/ed/HorizontalRuler.tsx
+分类: VALID_EMPTY
+原因: snapRulerPx 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-260
+文件: src/components/ed/HorizontalRuler.tsx
+分类: VALID_EMPTY
+原因: clampRulerIndents 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-261
+文件: src/components/ed/EditorToolbar.tsx
+分类: VALID_EMPTY
+原因: toCssFontFamily 为纯投影/解码/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

@@ -190,18 +190,50 @@ const INITIAL_COLUMNS: Column[] = [
   { label: "三月", value: "15" },
 ];
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-248
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawChartType | out=ChartType | does_not=own_decision
+ */
 export function normalizeChartType(raw: unknown): ChartType {
   return typeof raw === "string" && VALID_CHART_TYPES.has(raw as ChartType) ? (raw as ChartType) : "column";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-249
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PresetId | out=ChartStylePresetDef | does_not=own_decision
+ */
 export function getStylePresetDef(id: unknown): ChartStylePresetDef {
   return CHART_STYLE_PRESETS.find((p) => p.id === id) ?? CHART_STYLE_PRESETS[0];
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-250
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaletteId | out=ChartPaletteDef | does_not=own_decision
+ */
 export function getPaletteDef(id: unknown): ChartPaletteDef {
   return CHART_PALETTES.find((p) => p.id === id) ?? CHART_PALETTES[0];
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-251
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartAttributes | out=NormalizedChartData | does_not=own_decision
+ */
 export function normalizeChartData(attrs: Partial<ChartAttrs>): { categories: string[]; series: ChartSeries[] } {
   const rawCats = attrs.categories;
   const rawSeries = attrs.series;
@@ -239,6 +271,14 @@ export function normalizeChartData(attrs: Partial<ChartAttrs>): { categories: st
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-252
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartCategoriesAndSeries | out=ColumnList | does_not=own_decision
+ */
 export function syncColumnsFromMatrix(categories: string[], series: ChartSeries[]): Column[] {
   const first = series[0];
   return categories.map((label, idx) => ({
@@ -247,6 +287,14 @@ export function syncColumnsFromMatrix(categories: string[], series: ChartSeries[
   }));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-253
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartCategoriesAndSeries | out=TransposedChartData | does_not=own_decision
+ */
 export function transposeChartData(
   categories: string[],
   series: ChartSeries[],
@@ -322,6 +370,14 @@ function resolveSeriesColor(series: ChartSeries, idx: number, paletteColors: rea
 }
 
 /** 渲染出版级 SVG 字符串（支持全部 8 种图表、多系列、6 配色、6 视觉风格、图例、数据标签、网格线、轴标题）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-254
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartAttributes | out=ChartSvgText | does_not=own_decision
+ */
 export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
   const { categories, series } = normalizeChartData(attrs);
   const chartType = normalizeChartType(attrs.chartType);

@@ -622,6 +622,14 @@ interface FormatBrushSnapshot {
  * 避免 `font-family: Times New Roman` 无引号被浏览器按词拆分解析。
  * 纯函数，导出供单测。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-261
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FontFamilyName | out=CssFontFamily | does_not=own_decision
+ */
 export function toCssFontFamily(name: string): string {
   return /^[A-Za-z0-9]+$/.test(name) ? name : `'${name.replace(/'/g, "\\'")}'`;
 }
