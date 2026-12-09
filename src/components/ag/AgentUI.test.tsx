@@ -9,7 +9,7 @@ import { DOC_REF_MIME, SELECTION_REF_MIME, type SelectionRef } from "../../servi
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { LONG_TEXT_REF_THRESHOLD, REFERENCE_MIME, type ReferencePayload } from "../../services/referencePayload";
 import { deleteAgentSession, startTurn, switchAgentSession } from "../../services/agService";
-import { AgentPanel } from "./AgentPanel";
+import { AgentPanel, resolveAgentFloatSize } from "./AgentPanel";
 import { AgentSessionsPanel } from "./AgentSessionsPanel";
 import { toSession } from "../../services/agTurnProjector";
 import { acctStore } from "../../store/acctStore";
@@ -3290,7 +3290,7 @@ describe("Agent 独立悬浮窗口与会话打开态对齐", () => {
     expect(floatCloseBtn?.getAttribute("title")).toBe("关闭悬浮窗口");
   });
 
-  it("AgentPanel 悬浮模式绑定显式 sessionId 不受右侧停靠切换影响，并提供关闭按钮", async () => {
+  it("AgentPanel 悬浮模式绑定显式 sessionId 且不渲染自定义关闭/隐藏按钮（复用原生窗口控件），停靠模式按需渲染隐藏窗口按钮", () => {
     act(() => {
       agStore.hydrateSessions(
         [
@@ -3320,36 +3320,48 @@ describe("Agent 独立悬浮窗口与会话打开态对齐", () => {
       agStore.detachSessionToFloat("s-float");
     });
 
-    vi.mocked(invoke).mockResolvedValueOnce({ correlation_id: "close-float-1", result: { closed: true } });
+    const onHide = vi.fn();
     render(
       <AgentPanel
         sessionId="s-float"
         windowMode="floating"
+        onHidePane={onHide}
       />,
     );
 
     expect(screen.getByTitle("悬浮窗独立会话")).toBeTruthy();
     expect(screen.getByText("悬浮窗专属消息")).toBeTruthy();
     expect(screen.queryByText("主窗停靠消息")).toBeNull();
+    // 悬浮窗使用原生关闭/最小化控件，不显示自定义关闭按钮，也不显示隐藏窗口按钮
+    expect(screen.queryByRole("button", { name: "关闭悬浮窗口" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "隐藏 Agent 窗口" })).toBeNull();
 
-    const closeBtn = screen.getByRole("button", { name: "关闭悬浮窗口" });
-    fireEvent.click(closeBtn);
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith(
-        "dispatch",
-        expect.objectContaining({
-          request: expect.objectContaining({
-            command: "sys.close_agent_window",
-            params: { sessionId: "s-float" },
-          }),
-        }),
-      );
-    });
+    // 停靠模式传入 onHidePane 时展示隐藏窗口按钮；未传入（仅剩最后一个主窗口）时不渲染
+    cleanup();
+    render(<AgentPanel windowMode="docked" onHidePane={onHide} />);
+    const hideBtn = screen.getByRole("button", { name: "隐藏 Agent 窗口" });
+    fireEvent.click(hideBtn);
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    render(<AgentPanel windowMode="docked" />);
+    expect(screen.queryByRole("button", { name: "隐藏 Agent 窗口" })).toBeNull();
 
     // 悬浮窗尚未收到首次镜像快照（会话未水合）时仅显示同步提示，不挂载 Composer 避免绑定占位会话
     cleanup();
     render(<AgentPanel sessionId="s-unhydrated" windowMode="floating" />);
     expect(screen.getByText("正在同步会话…")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Agent 输入" })).toBeNull();
+  });
+
+  it("resolveAgentFloatSize 按宽 4 : 高 3 计算悬浮窗尺寸，默认 640×480 且宽度不超过当前编辑器窗口宽度", () => {
+    // 无编辑器宽度（如编辑器已隐藏）时回退默认 640×480
+    expect(resolveAgentFloatSize(null)).toEqual({ width: 640, height: 480 });
+    // 编辑器宽于默认宽度时保持默认 640×480
+    expect(resolveAgentFloatSize(920)).toEqual({ width: 640, height: 480 });
+    // 编辑器窄于默认宽度时按编辑器宽度封顶并保持 4:3
+    expect(resolveAgentFloatSize(520.8)).toEqual({ width: 520, height: 390 });
+    // 编辑器极窄时兜底最小宽度 360×270（仍保持 4:3）
+    expect(resolveAgentFloatSize(280)).toEqual({ width: 360, height: 270 });
   });
 });

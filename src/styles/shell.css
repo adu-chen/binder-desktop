@@ -47,40 +47,33 @@
 .workbench.is-side-hidden.is-agent-only .agtabs {
   padding-left: calc(var(--traffic-light-safe-w) - var(--rail-w));
 }
-/* 左侧 Rail 底部窗口显隐操作按钮组（默认折叠为单个布局图标，点击向上展开三个窗口按钮） */
-.rail-pane-toggles {
-  display: flex;
-  flex-direction: column;
+/* 各主窗口右上角统一的「隐藏窗口」按钮 */
+.pane-hide-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px 0;
-  margin-bottom: 4px;
-  width: 30px;
-}
-.rail-pane-toggles.is-open {
-  padding: 5px 0;
-  border-radius: 6px;
-  background: var(--bg-card, #ffffff);
-  box-shadow: 0 2px 8px rgba(43, 48, 43, 0.08), inset 0 0 0 0.5px var(--rule);
-}
-.rail-pane-items {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding-bottom: 4px;
-  margin-bottom: 2px;
-  border-bottom: 0.5px solid var(--rule-faint);
-}
-.rail-pane-trigger.active {
-  color: var(--accent-text, #c24a2a);
-}
-.rail-pane-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-.rail-pane-btn:disabled:hover {
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0.5px solid transparent;
+  border-radius: var(--r-1);
   background: transparent;
+  color: var(--ink-5);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+.pane-hide-btn:hover {
+  color: var(--ink);
+  background: var(--bg-overlay);
+  border-color: var(--rule-faint);
+}
+.app-titlebar-ops {
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: auto;
 }
 
 .app-titlebar {
@@ -450,13 +443,22 @@ color: var(--ink-3)
 }
 
 /* center 标签栏（PI-FE-26） */
-.tabstrip {
-  display: flex; align-items: stretch; gap: 1px; overflow-x: auto;
+.tabstrip-row {
+  display: flex; align-items: stretch;
   height: var(--topbar-h);
   background: var(--bg-sunken); border-bottom: 0.5px solid var(--rule-faint); flex-shrink: 0;
+}
+.tabstrip {
+  display: flex; align-items: stretch; gap: 1px; overflow-x: auto;
+  flex: 1 1 auto; min-width: 0; height: 100%;
+  background: transparent;
   scrollbar-width: none; /* PI-ED-07 #12：隐藏横向滚动条（纵轮转横滚 + 激活自动滚入） */
 }
 .tabstrip::-webkit-scrollbar { display: none; }
+.tabstrip-ops {
+  display: inline-flex; align-items: center;
+  padding: 0 var(--sp-2); flex-shrink: 0;
+}
 /* PI-ED-07 #5 标签拖动排序：拖动中半透明；落点指示（目标前缘/末尾竖线） */
 .tab.dragging { opacity: 0.45; }
 .tab.drop-before { box-shadow: inset 2px 0 0 var(--rust); }

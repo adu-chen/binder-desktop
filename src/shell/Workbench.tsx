@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { workspaceShell, useWorkspaceShell } from "../store/workspaceShell";
-import { LeftRail, type RailPanelId, type WorkbenchPaneId } from "../components/shell/LeftRail";
+import { LeftRail, type RailPanelId } from "../components/shell/LeftRail";
 import { Splitter } from "../components/shell/Splitter";
 import { layoutStore, useLayoutStore } from "../store/layoutStore";
 import { AppTitleBar } from "../components/shell/AppTitleBar";
@@ -329,19 +329,17 @@ export function Workbench() {
     pointerEvents: "none",
     height: "100%",
   };
-  const togglePane = (pane: WorkbenchPaneId) => {
-    const visibleCount = Number(sideVisible) + Number(editorVisible) + Number(agentVisible);
-    if (pane === "side") {
-      if (sideVisible && visibleCount <= 1) return;
-      setSideVisible((v) => !v);
-    } else if (pane === "editor") {
-      if (editorVisible && visibleCount <= 1) return;
-      setEditorVisible((v) => !v);
-    } else {
-      if (agentVisible && visibleCount <= 1) return;
-      setAgentVisible((v) => !v);
-    }
-  };
+  // 主应用三栏显隐互斥兜底（独立悬浮窗不计入主应用三栏）：剩余最后一个可见窗口时隐藏其「隐藏窗口」按钮且不可触发。
+  const visiblePaneCount = Number(sideVisible) + Number(editorVisible) + Number(agentVisible);
+  const hideSidePane = sideVisible && visiblePaneCount > 1
+    ? () => setSideVisible(false)
+    : undefined;
+  const hideEditorPane = editorVisible && visiblePaneCount > 1
+    ? () => setEditorVisible(false)
+    : undefined;
+  const hideAgentPane = agentVisible && visiblePaneCount > 1
+    ? () => setAgentVisible(false)
+    : undefined;
 
   const handleRailPanelChange = (id: RailPanelId) => {
     setActivePanel(id);
@@ -448,6 +446,7 @@ export function Workbench() {
         brand={sideVisible && !titlebarPathInfo.label}
         pathLabel={titlebarPathInfo.label}
         copyPath={titlebarPathInfo.fullPath}
+        onHideSidePane={hideSidePane}
       />
 
       <div className="work" style={{
@@ -459,8 +458,6 @@ export function Workbench() {
         <LeftRail
           active={activePanel === "outline" || activePanel === "pages" ? "files" : activePanel}
           onChange={handleRailPanelChange}
-          paneVisibility={{ side: sideVisible, editor: editorVisible, agent: agentVisible }}
-          onTogglePane={togglePane}
           onOpenSettings={() => { setSettingsTab("models"); setSettingsOpen(true); }}
         />
         <aside
@@ -480,7 +477,11 @@ export function Workbench() {
         >
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
-            <FileTree key={wsKey} headerTabs={sidePanelTabs} onSelectPath={setSelectedTreeItem} />
+            <FileTree
+              key={wsKey}
+              headerTabs={sidePanelTabs}
+              onSelectPath={setSelectedTreeItem}
+            />
           ) : activePanel === "agent" ? (
             <AgentSessionsPanel
               key={wsKey}
@@ -526,7 +527,7 @@ export function Workbench() {
           style={editorVisible ? undefined : {
             ...hidePane, width: "max(1px, calc(100% - var(--rail-w) - var(--side-w) - var(--chat-w) - 2 * var(--gutter-w)))",
           }}>
-          <TabStrip />
+          <TabStrip onHidePane={hideEditorPane} />
           {(() => {
             // 会话 editFormat 为优先真值，扩展名仅在无会话时回退（BR-SYS-DATA-012 / HOST-ROUTING-01）。
             const activeEditFormat = activeTab
@@ -680,6 +681,7 @@ export function Workbench() {
           style={agentVisible ? undefined : { ...hidePane, width: "var(--chat-w)" }}>
           <AgentPanel
             key={wsKey}
+            onHidePane={hideAgentPane}
             onOpenSessionsPanel={() => {
               setActivePanel("agent");
               setSideVisible(true);

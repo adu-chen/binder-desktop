@@ -320,7 +320,7 @@ impl AgentFloatHub {
             .outer_size()
             .ok()
             .map(|sz| (sz.width as f64 / scale, sz.height as f64 / scale))
-            .unwrap_or((440.0, 720.0));
+            .unwrap_or((640.0, 480.0));
         let (cursor_logical, monitor_bounds) = self.cursor_and_monitor_logical(app);
         let fallback_logical = match (x, y) {
             (Some(px), Some(py)) if px.is_finite() && py.is_finite() => Some((px, py)),
@@ -393,8 +393,8 @@ impl AgentFloatHub {
             }));
         }
 
-        let clamped_w = width.clamp(340.0, 960.0);
-        let clamped_h = height.clamp(420.0, 1100.0);
+        let clamped_w = width.clamp(360.0, 960.0);
+        let clamped_h = height.clamp(270.0, 1100.0);
         let url = format!(
             "index.html?mode=agent-float&sessionId={}",
             percent_encode_query_value(session_id)
@@ -424,7 +424,7 @@ impl AgentFloatHub {
         let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
             .title(window_title)
             .inner_size(clamped_w, clamped_h)
-            .min_inner_size(320.0, 400.0)
+            .min_inner_size(360.0, 270.0)
             .resizable(true)
             .decorations(true)
             .always_on_top(dragging)
@@ -669,12 +669,12 @@ pub(crate) fn route_detach_agent_window(
         .params
         .get("width")
         .and_then(|v| v.as_f64())
-        .unwrap_or(440.0);
+        .unwrap_or(640.0);
     let height = request
         .params
         .get("height")
         .and_then(|v| v.as_f64())
-        .unwrap_or(720.0);
+        .unwrap_or(480.0);
     let grab_offset_x = request.params.get("grabOffsetX").and_then(|v| v.as_f64());
     let grab_offset_y = request.params.get("grabOffsetY").and_then(|v| v.as_f64());
     let dragging = request

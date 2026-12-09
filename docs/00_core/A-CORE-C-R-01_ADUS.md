@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T14:09:12.282Z -->
+<!-- 最后生成时间：2026-12-09T14:46:05.681Z -->
 
 ### 模块编码表
 
@@ -1016,6 +1016,7 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| UTIL-AG-AG-TURN-001 | UTIL | [] | src/components/ag/AgentPanel.tsx | 70 | - |
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | BR-AG-UI-001 | src/components/ag/AgentVerificationPanel.tsx | 60 | - |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | BR-SYS-STATE-007, BR-AG-UI-001 term_ref: TERM-AG-017 | src/components/ag/DecisionBar.tsx | 46 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageFlow.tsx | 12 | - |
@@ -4931,20 +4932,20 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 54；Rust 内联测试文件 171；Rust 集成测试文件 2；测试用例约 2291。
+动态发现：前端测试文件 54；Rust 内联测试文件 171；Rust 集成测试文件 2；测试用例约 2298。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
-| CORE | high | 11 | 380 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 61 | 1132 | component:6, integration:2, service:6, state:1, unit:46 | 3/3 → 3 |
+| CORE | high | 11 | 386 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
+| SYS | critical | 61 | 1133 | component:6, integration:2, service:6, state:1, unit:46 | 3/3 → 3 |
 | WS | critical | 29 | 541 | component:2, integration:1, service:4, unit:22 | 2/2 → 2 |
 | ED | critical | 50 | 1138 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
-| DE | critical | 27 | 613 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 100 | 1147 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
+| DE | critical | 27 | 614 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
+| AG | critical | 100 | 1148 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
-| REF | high | 13 | 304 | component:1, service:2, unit:10 | 1/1 → 1 |
+| REF | high | 13 | 305 | component:1, service:2, unit:10 | 1/1 → 1 |
 | AST | high | 7 | 43 | component:1, unit:6 | 1/1 → 1 |
 | KB | high | 4 | 22 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
@@ -5007,6 +5008,7 @@
 
 | codes | 文件 | 分类 | 已解决 |
 | --- | --- | --- | --- |
+| UTIL-AG-AG-TURN-001 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-002 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-003 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |

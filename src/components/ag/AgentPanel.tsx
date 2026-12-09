@@ -17,12 +17,12 @@ import {
   type AgentWindowMode,
 } from "./AgentSessionContext";
 import {
-  closeAgentSessionWindow,
   detachAgentSessionWindow,
   dispatchFloatAction,
   finishAgentFloatDrag,
   moveAgentSessionWindow,
 } from "../../services/agentFloatBridge";
+import { PaneHideButton } from "../shell/PaneHideButton";
 
 export type AgentGateKind = "auth" | "quota" | "network" | "other";
 
@@ -54,6 +54,36 @@ const NETWORK_ERROR_CODES = new Set([
 /** 拖动停靠标题栏触发脱离悬浮的位移阈值（CSS px）。 */
 const DETACH_DRAG_THRESHOLD_PX = 12;
 
+/** 拖出独立悬浮窗的默认宽高（宽 4 : 高 3）与最小宽度（CSS px）。 */
+export const AGENT_FLOAT_DEFAULT_WIDTH = 640;
+export const AGENT_FLOAT_DEFAULT_HEIGHT = 480;
+export const AGENT_FLOAT_MIN_WIDTH = 360;
+const AGENT_FLOAT_HEIGHT_RATIO = 3 / 4;
+
+/**
+ * 计算 Agent 窗口拖出悬浮后的目标逻辑尺寸：
+ * - 固定宽 4 : 高 3（高 = 宽 × 3 / 4）；
+ * - 默认 640 × 480；
+ * - 当前编辑器窗口可见时，宽度不超过编辑器窗口宽度（下限 360px）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-001
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=EditorVisibleWidth | out=AgentFloatWindowSize | does_not=own_decision
+ */
+export function resolveAgentFloatSize(editorWidth?: number | null): { width: number; height: number } {
+  let targetWidth = AGENT_FLOAT_DEFAULT_WIDTH;
+  if (typeof editorWidth === "number" && Number.isFinite(editorWidth) && editorWidth > 0) {
+    targetWidth = Math.min(targetWidth, Math.floor(editorWidth));
+  }
+  const width = Math.max(AGENT_FLOAT_MIN_WIDTH, targetWidth);
+  const height = Math.round(width * AGENT_FLOAT_HEIGHT_RATIO);
+  return { width, height };
+}
+
 /** 三路门禁错误分流：认证失效 / 订阅额度拒绝 / 网络不可达。
  *  后端结构化 `reauthRequired` 优先级高于错误码映射，避免过期会话触发 `AG_GATE_DENIED` 时被误归入配额提示。 */
 export function classifyAgentGateError(
@@ -71,6 +101,8 @@ export function classifyAgentGateError(
 
 export interface AgentPanelProps {
   onOpenSessionsPanel?: () => void;
+  /** 停靠模式右上角隐藏当前 Agent 窗口回调；仅主应用仍有多于 1 个可见窗口时传入。 */
+  onHidePane?: () => void;
   /** 独立悬浮窗模式下显式绑定的会话 ID；停靠模式留空，跟随 dockedSessionId / activeSessionId。 */
   sessionId?: string;
   windowMode?: AgentWindowMode;
@@ -114,6 +146,7 @@ const VerificationPanel = VERIFICATION_ENTRY_ENABLED
  */
 export function AgentPanel({
   onOpenSessionsPanel,
+  onHidePane,
   sessionId: boundSessionId,
   windowMode = "docked",
 }: AgentPanelProps = {}) {
@@ -204,12 +237,7 @@ export function AgentPanel({
     }
   };
 
-  const handleCloseFloatingWindow = () => {
-    if (!isFloating || !effectiveSessionId) return;
-    void closeAgentSessionWindow(effectiveSessionId).catch((err) => {
-      console.error("[ag-float] close window failed", err);
-    });
-  };
+
 
   const handleTitlebarPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -269,10 +297,16 @@ export function AgentPanel({
     const startX = event.clientX;
     const startY = event.clientY;
     const initialRect = panelRef.current?.getBoundingClientRect();
-    const width = Math.max(360, Math.round(initialRect?.width ?? 420));
-    const height = Math.max(480, Math.round(initialRect?.height ?? 680));
+    const editorEl = document.getElementById("workbench-editor");
+    const editorVisible = Boolean(editorEl && editorEl.getAttribute("aria-hidden") !== "true");
+    const editorWidth = editorVisible ? editorEl?.getBoundingClientRect().width ?? null : null;
+    const { width, height } = resolveAgentFloatSize(editorWidth);
+    const grabRatioX =
+      initialRect && initialRect.width > 0
+        ? Math.max(0, Math.min(1, (startX - initialRect.left) / initialRect.width))
+        : 0.5;
     const grabOffsetX = Math.round(
-      Math.max(48, Math.min(width - 48, startX - (initialRect?.left ?? startX - width / 2))),
+      Math.max(48, Math.min(width - 48, grabRatioX * width)),
     );
     const grabOffsetY = Math.round(
       Math.max(12, Math.min(36, startY - (initialRect?.top ?? startY - 20))),
@@ -486,23 +520,8 @@ export function AgentPanel({
                 />
               </svg>
             </button>
-            {isFloating && (
-              <button
-                type="button"
-                className="agtabs-op agtabs-op-close"
-                title="关闭悬浮窗口"
-                aria-label="关闭悬浮窗口"
-                onClick={handleCloseFloatingWindow}
-              >
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path
-                    d="M4 4l8 8M12 4l-8 8"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
+            {!isFloating && onHidePane && (
+              <PaneHideButton pane="agent" label="隐藏 Agent 窗口" onClick={onHidePane} className="agtabs-op" />
             )}
           </div>
         </div>

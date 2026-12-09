@@ -37,11 +37,6 @@
   flex: 1 1 auto;
   min-height: 0;
 }
-.agtabs-op-close:hover {
-  color: var(--accent-text);
-  background: var(--rust-bg);
-  border-color: var(--rust-tint);
-}
 .ag-dock-preview-overlay {
   position: fixed;
   top: var(--topbar-h, 38px);

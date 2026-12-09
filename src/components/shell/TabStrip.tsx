@@ -14,6 +14,7 @@ import {
 import { wsStore } from "../../store/wsStore";
 import { makeDocReference } from "../../services/referencePayload";
 import { ContextMenu, type ContextMenuDef } from "./ContextMenu";
+import { PaneHideButton } from "./PaneHideButton";
 
 /**
  * center 标签栏（A-SYS-C-T-02 §3 单窗多 tab · 参考稿 §4 · PI-FE-26 · PI-ED-07）。
@@ -23,7 +24,7 @@ import { ContextMenu, type ContextMenuDef } from "./ContextMenu";
 
 const base = (p: string) => p.split("/").pop() ?? p;
 
-export function TabStrip() {
+export function TabStrip({ onHidePane }: { onHidePane?: () => void } = {}) {
   const { tabs, activeTabId } = useTabsStore();
   const pendingCloseTabId = usePendingCloseTabId();
   const { sessions } = useEdStore();
@@ -168,7 +169,8 @@ export function TabStrip() {
 
   return (
     <div className="tabstrip-wrap" data-ui-target="editor-tabs" data-tauri-drag-region>
-      <div className="tabstrip" role="tablist" aria-label="文档标签" ref={stripRef} data-tauri-drag-region>
+      <div className="tabstrip-row" data-tauri-drag-region>
+        <div className="tabstrip" role="tablist" aria-label="文档标签" ref={stripRef} data-tauri-drag-region>
         {tabs.map((tab, tabIndex) => {
           const rovingId = focusTabId && tabs.some((t) => t.id === focusTabId) ? focusTabId : activeTabId;
           const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -259,6 +261,12 @@ export function TabStrip() {
         {dragId !== null && dropBefore === null && <span className="tab-drop-end" aria-hidden="true" />}
         {ctxMenu && ctxMenuItems && (
           <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
+        )}
+        </div>
+        {onHidePane && (
+          <div className="tabstrip-ops">
+            <PaneHideButton pane="editor" label="隐藏编辑器窗口" onClick={onHidePane} />
+          </div>
         )}
       </div>
       {ctxNotice && (
