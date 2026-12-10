@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-10T11:30:46.546Z -->
+<!-- 最后生成时间：2026-12-10T12:47:25.694Z -->
 
 ### 模块编码表
 
@@ -700,7 +700,7 @@
 | BR-SYS-DATA-007 | DATA | REF-INJECT, AST-MEMORY | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ast/store.rs::manageable_listing_serves_explicit_selection, src-tauri/src/reference/context.rs::file_external_content_is_capped, src-tauri/src/reference/context.rs::file_payload_injects_external_content_when_read, src-tauri/src/reference/context.rs::file_payload_without_content_stays_metadata_only, src/services/referencePayload.test.ts::constructs memory reference and routes through insert bus, src/services/referencePayload.test.ts::keeps external read content on file reference (data-only) |
 | BR-SYS-DATA-008 | DATA | AG-TURN, AG-TOOL, ED-EDIT, DE-DIFF | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/tool_exec.rs::evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools, src-tauri/src/ag/turn_runtime.rs::agent_context_facts_fail_closed_on_logical_state_drift, src-tauri/src/ag/turn_runtime.rs::context_v2_preview_facts_are_derived_and_bounded, src-tauri/src/ag/turn_runtime.rs::context_v2_strict_identity_availability_and_version_dispatch, src/services/agRuntime.test.ts::freezes LogicalState session facts, explicit selection, and proposal state without document body, src/services/agRuntime.test.ts::projects previewed cards as facts and omits queued previews |
 | BR-SYS-DATA-002 | DATA | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/types/mod.rs::diff_projection_serializes_complete_shared_contract, src-tauri/src/types/mod.rs::diff_status_enum_set_is_single_source, src-tauri/src/types/mod.rs::reference_payload_file_serde_roundtrip, src-tauri/src/types/mod.rs::reference_payload_serde_roundtrip, src-tauri/src/types/mod.rs::shared_structs_serde_roundtrip |
-| BR-SYS-PERSIST-001 | PERSIST | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/target_set.rs::task_run_targets_persist_monotonically_with_provenance, src-tauri/src/db/mod.rs::control_state_survives_restart, src-tauri/src/db/mod.rs::migration_is_monotonic_and_idempotent, src-tauri/src/db/mod.rs::migration_v20_accepts_identical_rows, src-tauri/src/db/mod.rs::migration_v20_preserves_real_seven_column_events_from_v18_and_v19, src-tauri/src/db/mod.rs::migration_v20_rolls_back_missing_identity_and_conflicting_facts, src-tauri/src/db/mod.rs::migration_v21_adds_page_setup_json_column_to_ed_session_snapshots, src-tauri/src/db/mod.rs::migration_v31_adds_session_checkpoints_and_fork_lineage, src-tauri/src/db/mod.rs::migration_v32_adds_session_memory_entries, src-tauri/src/db/mod.rs::open_and_migrate_enables_wal_and_concurrency_pragmas |
+| BR-SYS-PERSIST-001 | PERSIST | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/target_set.rs::task_run_targets_persist_monotonically_with_provenance, src-tauri/src/db/mod.rs::control_state_survives_restart, src-tauri/src/db/mod.rs::migration_is_monotonic_and_idempotent, src-tauri/src/db/mod.rs::migration_v20_accepts_identical_rows, src-tauri/src/db/mod.rs::migration_v20_preserves_real_seven_column_events_from_v18_and_v19, src-tauri/src/db/mod.rs::migration_v20_rolls_back_missing_identity_and_conflicting_facts, src-tauri/src/db/mod.rs::migration_v21_adds_page_setup_json_column_to_ed_session_snapshots, src-tauri/src/db/mod.rs::migration_v31_adds_session_checkpoints_and_fork_lineage, src-tauri/src/db/mod.rs::migration_v32_adds_session_memory_entries, src-tauri/src/db/mod.rs::migration_v33_adds_workspace_removed_from_recent, src-tauri/src/db/mod.rs::open_and_migrate_enables_wal_and_concurrency_pragmas |
 | BR-SYS-DATA-009 | DATA | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ipc/ui_bridge.rs::ui_bridge_request_clamps_timeout_and_roundtrips_json, src/services/systemRuntime.test.ts::F1-layoutAudit: 表格单元格 1.08x 紧排不误报 error，压字 (<1.0x) 仍报错；Callout 容器不与子段落双报；学术封面不误报宋体回退且正文宋体按文档去重为 1 条, src/services/systemRuntime.test.ts::F1-uiAgentBridge: docx_ude_stage 正式提交回传 postEditRevision=liveRevision+1 与 postEditContentHash 对齐，dryRun 保持 liveRevision, src/services/systemRuntime.test.ts::F1-uiAgentBridge: 已打开 BDocx 标签执行 ude_stage 时 baseContentHash 返回 edStore 逻辑哈希而非 UDE doc-v1 哈希, src/services/systemRuntime.test.ts::F2-layoutAudit: 表格 6px 微溢出不误报，真塌陷单表仅报 1 条 error 不刷子格，非溢出表内单格超宽仍报，且表元短文豁免 orphan_line, src/services/systemRuntime.test.ts::F3-pageGeometry: 锚定 .rm-page-gap-gutter 物理边界，短内容封面页返回完整 A4 页高而非 212px 扁条, src/services/systemRuntime.test.ts::collectUiSnapshot 读取工作台投影、标签与纯本地视图辅助态且不写盘, src/services/systemRuntime.test.ts::内置宿主按 dom-pages > docx > flow 优先级注册，且幂等不重复 |
 | BR-SYS-DATA-010 | DATA | SYS-ACTION-BUS | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/action_engine/registry.rs::registry_rejects_duplicates_and_tracks_ui_mounted_availability, src-tauri/src/action_engine/spec.rs::action_spec_roundtrip_and_schema_validation_reports_field_level_errors, src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks |
 | BR-SYS-DATA-011 | DATA | REF-INJECT, AG-TURN | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/attachments.rs::stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate |
@@ -731,7 +731,7 @@
 | BR-WS-STATE-001 | STATE | WS-DIFF-APPLY | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/workspace/diff_apply.rs::accepted_applies_writes_file_and_one_node, src-tauri/src/workspace/diff_apply.rs::current_status_reads_persisted_state, src-tauri/src/workspace/diff_apply.rs::list_pending_diffs_filters_and_orders, src-tauri/src/workspace/diff_apply.rs::rejected_and_expired_do_not_write_file_or_node, src-tauri/src/workspace/diff_apply.rs::sm_ws02_matrix, src/services/deRuntime.test.ts::applyWsApplyState 投影落盘机：Applying→applying，Applied→accepted，Discarded 不覆盖 |
 | BR-WS-DATA-002 | DATA | WS-TIMELINE | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/ag/doc_review_tools.rs::read_doc_history_lists_previews_and_blocks_cross_document_entry_id, src-tauri/src/workspace/timeline.rs::save_node_recorded_only_when_content_changed, src-tauri/src/workspace/timeline.rs::timeline_kind_seq_and_rename_migration, src-tauri/src/workspace/timeline.rs::version_seq_monotonic_no_reuse, src/components/ws/WorkspaceUI.test.tsx::按日期分组展示可读标签、当前徽标，并支持当前文档/工作区视角切换 |
 | BR-WS-STATE-002 | STATE | WS-TIMELINE | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/workspace/timeline.rs::sm_ws03_restore_matrix, src-tauri/src/workspace/timeline.rs::snapshot_store_preview_and_guards, src/components/ws/WorkspaceUI.test.tsx::按日期分组展示可读标签、当前徽标，并支持当前文档/工作区视角切换 |
-| BR-WS-PERSIST-002 | PERSIST | DATA-MIGRATE | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/workspace/lifecycle.rs::active_workspace_survives_restart, src-tauri/src/workspace/lifecycle.rs::single_active_invariant |
+| BR-WS-PERSIST-002 | PERSIST | DATA-MIGRATE | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/db/mod.rs::migration_v33_adds_workspace_removed_from_recent, src-tauri/src/workspace/lifecycle.rs::active_workspace_survives_restart, src-tauri/src/workspace/lifecycle.rs::purge_binder_metadata_removes_only_binder_dir, src-tauri/src/workspace/lifecycle.rs::purge_workspace_deletes_target_scoped_rows_and_keeps_siblings, src-tauri/src/workspace/lifecycle.rs::remove_from_recent_hides_list_but_keeps_history_and_reopen_restores, src-tauri/src/workspace/lifecycle.rs::single_active_invariant, src/components/ws/WorkspaceUI.test.tsx::默认从最近列表软移除（hide）并关闭弹窗 |
 | BR-WS-PERSIST-001 | PERSIST | WS-SAVE | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/ipc/system_tests.rs::accepted_draft_saves_to_disk_and_reopens_through_tauri_ipc, src-tauri/src/ipc/system_tests.rs::agent_create_save_creates_file_and_parent_dir, src-tauri/src/ipc/system_tests.rs::rejected_diff_keeps_disk_and_reopen_unchanged_through_tauri_ipc, src-tauri/src/workspace/save.rs::atomic_save_writes_and_returns_baseline, src-tauri/src/workspace/save.rs::sm_ws01_transition_matrix |
 | BR-WS-DATA-004 | DATA | WS-SAVE | docs/01_modules/WS/A-WS-M-T-01_工作台技术设计.md | registered | src-tauri/src/workspace/listing.rs::xlsx_manifest_identity_distinguishes_originals_and_tracks_rename_and_delete, src-tauri/src/workspace/save.rs::binary_save_enforces_exclusive_create_conflict_idempotency_and_original_protection |
 | BR-WS-STATE-003 | STATE | WS-OPERATION | docs/01_modules/WS/A-WS-M-T-02_工作区资源操作技术设计.md | registered | src-tauri/src/ag/capability_runtime.rs::owned_port_resource_scan_does_not_block_cancel_or_timeout_terminal_persistence, src-tauri/src/workspace/operation.rs::baseline_drift_expires_plan_with_zero_disk_mutation, src-tauri/src/workspace/operation.rs::create_document_rejection_requires_resource_disk_and_logical_guard, src-tauri/src/workspace/operation.rs::plan_freezes_real_baseline_and_execute_requires_bound_resolved_decision, src-tauri/src/workspace/operation.rs::shared_execution_releases_database_during_io_and_claims_once, src-tauri/src/workspace/operation.rs::sm_ws04_forbids_skipping_confirmation_and_revalidation, src-tauri/src/workspace/routes.rs::cancelled_empty_txt_decision_leaves_no_file, src-tauri/src/workspace/routes.rs::explicit_empty_doc_plan_creates_valid_md_html_and_docx_without_bundle, src-tauri/src/workspace/routes.rs::explicit_empty_txt_plan_waits_for_confirmation_then_creates_zero_bytes, src-tauri/src/workspace/routes.rs::prepared_resource_route_rechecks_identity_and_current_db_without_rescanning, src/services/agRuntime.test.ts::workspace operation confirmation returns receipt and refreshes the file tree |
@@ -1302,12 +1302,12 @@
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | BR-SYS-STATE-004 | src/services/closeService.ts | 204 | - |
 | BR-SYS-STATE-006-API-SYS-APP-CLOSE-017 | API | BR-SYS-STATE-006 | src/services/closeService.ts | 220 | - |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 309 | - |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 248 | - |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 254 | - |
 | BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013 | RB | BR-SYS-STATE-004 | src/store/closeStore.ts | 98 | - |
 | BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | BR-SYS-STATE-004 | src/store/tabsStore.ts | 216 | - |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 934 | - |
-| BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
-| BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1580 | - |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 936 | - |
+| BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1557 | - |
+| BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1630 | - |
 
 #### AST-MEMORY
 
@@ -1434,27 +1434,31 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005 | EFFECT | BR-WS-PERSIST-002 | src/services/workspaceService.ts | 196 | - |
-| BR-WS-PERSIST-002-RB-SYS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/App.tsx | 30 | - |
-| BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/Welcome.tsx | 19 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-006 | EFFECT | BR-WS-PERSIST-002 | src/services/workspaceService.ts | 299 | - |
+| BR-WS-PERSIST-002-RB-SYS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/App.tsx | 32 | - |
+| BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/Welcome.tsx | 21 | - |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-002 | RB | BR-WS-PERSIST-002 | src/shell/Workbench.tsx | 52 | - |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-004 | EFFECT | BR-WS-PERSIST-002 | src/store/workspaceShell.ts | 46 | - |
-| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | BR-SYS-PERSIST-001 | src-tauri/src/db/mod.rs | 675 | - |
+| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | BR-SYS-PERSIST-001 | src-tauri/src/db/mod.rs | 683 | - |
 | BR-SYS-STATE-005-EFFECT-SYS-DATA-MIGRATE-002 | EFFECT | BR-SYS-STATE-005 | src-tauri/src/de/lifecycle.rs | 224 | - |
 | BR-SYS-STATE-005-EFFECT-SYS-DATA-MIGRATE-003 | EFFECT | BR-SYS-STATE-005 | src-tauri/src/de/lifecycle.rs | 262 | - |
 | BR-SYS-DATA-002-DATA-SYS-DATA-MIGRATE-001, BR-SYS-DATA-008-DATA-SYS-DATA-MIGRATE-001 | DATA | BR-SYS-DATA-002, BR-SYS-DATA-008 term_ref: TERM-AG-020, TERM-AG-021, TERM-AG-023 | src-tauri/src/types/mod.rs | 9 | - |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-001 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 34 | - |
-| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-002 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 71 | - |
-| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-003 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 99 | - |
-| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-001 | QUERY | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 116 | - |
-| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-002 | QUERY | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 140 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-002 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 77 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-003 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 105 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-007 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 127 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-008 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 156 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-009 | EFFECT | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 213 | - |
+| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-001 | QUERY | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 239 | - |
+| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-002 | QUERY | BR-WS-PERSIST-002 | src-tauri/src/workspace/lifecycle.rs | 263 | - |
 
 #### DE-DIFF
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-010 | RB | BR-DE-DATA-001 | src/components/de/DiffAllActionsBar.tsx | 20 | - |
-| UTIL-DE-DE-DIFF-019 | UTIL | [] | src/components/de/DiffCard.tsx | 113 | - |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001 term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008 | src/components/de/DiffCard.tsx | 387 | - |
+| UTIL-DE-DE-DIFF-019 | UTIL | [] | src/components/de/DiffCard.tsx | 185 | - |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001 term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008 | src/components/de/DiffCard.tsx | 459 | - |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-011 | RB | BR-DE-DATA-001 | src/components/de/DiffList.tsx | 11 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001 | src/components/ed/Editor.tsx | 3677 | ED-EDIT, ED-DECOR |
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | BR-DE-DATA-001, BR-AG-DATA-008 term_ref: TERM-DE-001, TERM-DE-003, TERM-AG-020 | src/diffCore/awareness.ts | 8 | AG-TURN |
@@ -1960,8 +1964,8 @@
 | UTIL-ED-ED-EDIT-259 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 167 | - |
 | UTIL-ED-ED-EDIT-260 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 181 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099 | EFFECT | BR-ED-DATA-003 | src/components/ed/HorizontalRuler.tsx | 295 | - |
-| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | BR-ED-DATA-010, BR-PRV-DATA-004 | src/components/ed/HtmlCanvasEditor.tsx | 82 | PRV-VIEW |
-| BR-ED-DATA-010-RB-ED-ED-EDIT-393 | RB | BR-ED-DATA-010 | src/components/ed/HtmlCanvasEditor.tsx | 131 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | BR-ED-DATA-010, BR-PRV-DATA-004 | src/components/ed/HtmlCanvasEditor.tsx | 84 | PRV-VIEW |
+| BR-ED-DATA-010-RB-ED-ED-EDIT-393 | RB | BR-ED-DATA-010 | src/components/ed/HtmlCanvasEditor.tsx | 145 | - |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | BR-ED-DATA-001, BR-ED-DATA-003 | src/components/ed/ImageMoveControls.tsx | 47 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-320 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-013 | src/components/ed/MultiPageSpreadView.tsx | 2 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | BR-ED-DATA-003 | src/components/ed/MultiPageSpreadView.tsx | 18 | - |
@@ -1983,13 +1987,13 @@
 | UTIL-ED-ED-EDIT-377 | UTIL | [] | src/components/ed/PageThumbnailCard.tsx | 80 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-379 | RB | BR-ED-DATA-003 | src/components/ed/PageThumbnailCard.tsx | 190 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | BR-ED-DATA-003 | src/components/ed/PasteOptionsChip.tsx | 39 | - |
-| BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 41 | - |
-| UTIL-ED-ED-EDIT-078 | UTIL | [] | src/components/ed/PlainTextEditor.tsx | 58 | - |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-351 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 75 | - |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-352 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 93 | - |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-353 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 106 | - |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-357 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 180 | - |
-| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | BR-ED-DATA-013, BR-ED-STATE-003, BR-DE-DATA-001 | src/components/ed/PlainTextEditor.tsx | 222 | DE-DIFF |
+| BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 43 | - |
+| UTIL-ED-ED-EDIT-078 | UTIL | [] | src/components/ed/PlainTextEditor.tsx | 60 | - |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-351 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 77 | - |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-352 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 95 | - |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-353 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 108 | - |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-357 | QUERY | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 182 | - |
+| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | BR-ED-DATA-013, BR-ED-STATE-003, BR-DE-DATA-001 | src/components/ed/PlainTextEditor.tsx | 224 | DE-DIFF |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-122, BR-ED-DATA-003-RB-ED-ED-EDIT-122 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/components/ed/PptxEditor.tsx | 199 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-313, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-313 | EFFECT | BR-ED-DATA-003, BR-DE-STATE-001 | src/components/ed/ReviewDocks.tsx | 11 | DE-DIFF |
 | BR-DE-DATA-001-RB-ED-ED-EDIT-395 | RB | BR-DE-DATA-001 | src/components/ed/ReviewDocks.tsx | 114 | - |
@@ -2908,7 +2912,7 @@
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 82 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 383 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | BR-SYS-DATA-003 | src-tauri/src/lib.rs | 3 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 375 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 376 | - |
 | BR-SYS-STATE-003-EFFECT-SYS-IPC-CALL-001 | EFFECT | BR-SYS-STATE-003 | src-tauri/src/sm_events.rs | 48 | - |
 
 #### KB-RETRIEVE
@@ -2945,7 +2949,7 @@
 | BR-PRV-DATA-002-RB-PRV-PRV-VIEW-097 | RB | BR-PRV-DATA-002 | src/components/prv/DocxPreview.tsx | 1422 | - |
 | BR-PRV-DATA-003-RB-PRV-PRV-VIEW-100 | RB | BR-PRV-DATA-003 | src/components/prv/EmbeddedComponentPreview.tsx | 23 | - |
 | BR-PRV-DATA-002-RB-PRV-PRV-VIEW-099 | RB | BR-PRV-DATA-002 | src/components/prv/PptxPreview.tsx | 80 | - |
-| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | BR-PRV-DATA-001 | src/components/prv/PrvPanel.tsx | 43 | - |
+| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | BR-PRV-DATA-001 | src/components/prv/PrvPanel.tsx | 223 | - |
 | UTIL-PRV-PRV-VIEW-083 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 40 | - |
 | UTIL-PRV-PRV-VIEW-084 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 53 | - |
 | UTIL-PRV-PRV-VIEW-085 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 66 | - |
@@ -3181,8 +3185,8 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| UTIL-SYS-SYS-ACTION-BUS-028 | UTIL | [] | src/components/settings/SettingsPlaceholders.tsx | 14 | - |
-| UTIL-SYS-SYS-ACTION-BUS-029 | UTIL | [] | src/components/settings/SettingsPlaceholders.tsx | 47 | - |
+| UTIL-SYS-SYS-ACTION-BUS-028 | UTIL | [] | src/components/settings/SettingsPlaceholders.tsx | 31 | - |
+| UTIL-SYS-SYS-ACTION-BUS-029 | UTIL | [] | src/components/settings/SettingsPlaceholders.tsx | 64 | - |
 | BR-SYS-OBS-003-EFFECT-SYS-SYS-ACTION-BUS-014 | EFFECT | BR-SYS-OBS-003 | src/services/binderEvents.ts | 33 | - |
 | UTIL-SYS-SYS-ACTION-BUS-006 | UTIL | [] | src/services/ipcClient.ts | 63 | - |
 | UTIL-SYS-SYS-ACTION-BUS-007 | UTIL | [] | src/services/ipcClient.ts | 77 | - |
@@ -3213,26 +3217,23 @@
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-007 | IO | BR-SYS-VERIFY-003 term_ref: TERM-SYS-003, TERM-SYS-006 | src-tauri/src/action_engine/router.rs | 142 | - |
 | BR-SYS-DATA-010-DATA-SYS-SYS-ACTION-BUS-001 | DATA | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 98 | - |
 | BR-SYS-DATA-010-GUARD-SYS-SYS-ACTION-BUS-002 | GUARD | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 251 | - |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 671 | - |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 673 | - |
 
 #### SYS-UI-BRIDGE
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-015 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 89 | - |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 156 | - |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-017 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 227 | - |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 311 | - |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 373 | - |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-020 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 488 | - |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-126 | RB | BR-SYS-DATA-017 | src/components/shell/CommandPalette.tsx | 43 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 92 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 129 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 211 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-126 | RB | BR-SYS-DATA-017 | src/components/shell/CommandPalette.tsx | 69 | - |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-101 | RB | BR-SYS-DATA-017 | src/components/shell/ShortcutHelpDialog.tsx | 27 | - |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-024 | RB | BR-SYS-DATA-017 | src/components/shell/TabStrip.tsx | 29 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-027 | UTIL | [] | src/components/shell/UiSpotlightOverlay.tsx | 32 | - |
 | BR-SYS-DATA-013-RB-SYS-SYS-UI-BRIDGE-010 | RB | BR-SYS-DATA-013 | src/components/shell/UiSpotlightOverlay.tsx | 55 | - |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-025 | RB | BR-SYS-DATA-017 | src/components/shell/WorkspaceMenu.tsx | 29 | - |
 | BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-102 | QUERY | BR-SYS-DATA-017 | src/components/ui/ContextMenu.tsx | 46 | - |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-103 | RB | BR-SYS-DATA-017 | src/components/ui/ContextMenu.tsx | 471 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-103 | RB | BR-SYS-DATA-017 | src/components/ui/ContextMenu.tsx | 521 | - |
 | BR-SYS-STATE-011-QUERY-SYS-SYS-UI-BRIDGE-021 | QUERY | BR-SYS-STATE-011 | src/components/ui/focusTrap.ts | 48 | - |
 | BR-SYS-STATE-011-EFFECT-SYS-SYS-UI-BRIDGE-042 | EFFECT | BR-SYS-STATE-011 | src/components/ui/focusTrap.ts | 118 | - |
 | BR-SYS-STATE-011-RB-SYS-SYS-UI-BRIDGE-021 | RB | BR-SYS-STATE-011 | src/components/ui/focusTrap.ts | 168 | - |
@@ -3247,21 +3248,21 @@
 | BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-108 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 212 | - |
 | BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-109 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 226 | - |
 | BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-110 | EFFECT | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 244 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-111 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 261 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-112 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 299 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-113 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 333 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-114 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 354 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-115 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 418 | - |
-| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-116 | GUARD | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 455 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-117 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 467 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-118 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 498 | - |
-| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-119 | API | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 517 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-120 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 538 | - |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-121 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 579 | - |
-| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-122 | EFFECT | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 703 | - |
-| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-123 | GUARD | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 769 | - |
-| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-124 | API | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 802 | - |
-| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-125 | EFFECT | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 827 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-111 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 262 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-112 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 300 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-113 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 334 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-114 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 355 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-115 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 419 | - |
+| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-116 | GUARD | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 456 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-117 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 468 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-118 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 499 | - |
+| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-119 | API | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 518 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-120 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 539 | - |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-121 | QUERY | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 580 | - |
+| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-122 | EFFECT | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 704 | - |
+| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-123 | GUARD | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 773 | - |
+| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-124 | API | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 817 | - |
+| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-125 | EFFECT | BR-SYS-DATA-017 | src/services/commandRegistry.ts | 843 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-006 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-025 | src/services/layoutAuditProbe.ts | 279 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-026 | UTIL | [] | src/services/layoutAuditProbe.ts | 781 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-019 | UTIL | [] | src/services/surfaceRenderContract.ts | 152 | - |
@@ -3304,8 +3305,8 @@
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-012 | QUERY | BR-SYS-DATA-009 | src/services/visualCapture.ts | 84 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | BR-SYS-VERIFY-002, BR-SYS-DATA-009 term_ref: TERM-AG-026 | src/services/visualCapture.ts | 345 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-022 | UTIL | [] | src/services/visualCapture.ts | 830 | - |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022 | RB | BR-SYS-DATA-017 | src/shell/App.tsx | 82 | - |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023 | RB | BR-SYS-DATA-017 | src/shell/FloatingAgentApp.tsx | 56 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022 | RB | BR-SYS-DATA-017 | src/shell/App.tsx | 84 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023 | RB | BR-SYS-DATA-017 | src/shell/FloatingAgentApp.tsx | 58 | - |
 | BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007 | RB | BR-SYS-DATA-009 | src/store/layoutStore.ts | 166 | - |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-026 | RB | BR-SYS-DATA-017 | src/store/tabsStore.ts | 204 | - |
 | BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-016 | QUERY | BR-SYS-DATA-014 | src/store/themeStore.ts | 86 | - |
@@ -3346,14 +3347,14 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-WS-DATA-005-RB-WS-WS-FS-027 | RB | BR-WS-DATA-005 | src/components/ws/BookExportDialog.tsx | 20 | - |
-| UTIL-WS-WS-FS-001 | UTIL | [] | src/components/ws/FileTree.tsx | 42 | - |
-| UTIL-WS-WS-FS-002 | UTIL | [] | src/components/ws/FileTree.tsx | 85 | - |
-| BR-WS-DATA-001-RB-WS-WS-FS-029 | RB | BR-WS-DATA-001 | src/components/ws/FileTree.tsx | 411 | - |
+| UTIL-WS-WS-FS-001 | UTIL | [] | src/components/ws/FileTree.tsx | 41 | - |
+| UTIL-WS-WS-FS-002 | UTIL | [] | src/components/ws/FileTree.tsx | 84 | - |
+| BR-WS-DATA-001-RB-WS-WS-FS-029 | RB | BR-WS-DATA-001 | src/components/ws/FileTree.tsx | 410 | - |
 | BR-WS-DATA-001-RB-WS-WS-FS-030 | RB | BR-WS-DATA-001 | src/components/ws/FileTreeNode.tsx | 119 | - |
-| BR-WS-STATE-010-RB-WS-WS-FS-032 | RB | BR-WS-STATE-010 | src/components/ws/WorkspaceRemoveDialog.tsx | 14 | - |
+| BR-WS-STATE-010-RB-WS-WS-FS-032 | RB | BR-WS-STATE-010 | src/components/ws/WorkspaceRemoveDialog.tsx | 16 | - |
 | BR-WS-STATE-010-EFFECT-WS-WS-FS-305 | EFFECT | BR-WS-STATE-010 | src/services/workspaceService.ts | 244 | - |
 | BR-WS-STATE-010-API-WS-WS-FS-313 | API | BR-WS-STATE-010 | src/services/workspaceService.ts | 274 | - |
-| BR-WS-STATE-010-API-WS-WS-FS-314 | API | BR-WS-STATE-010 | src/services/workspaceService.ts | 336 | - |
+| BR-WS-STATE-010-API-WS-WS-FS-314 | API | BR-WS-STATE-010 | src/services/workspaceService.ts | 361 | - |
 | BR-WS-DATA-001-QUERY-WS-WS-FS-007 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 30 | - |
 | BR-WS-DATA-001-API-WS-WS-FS-307 | API | BR-WS-DATA-001 | src/services/wsService.ts | 74 | - |
 | BR-WS-DATA-001-API-WS-WS-FS-308 | API | BR-WS-DATA-001 | src/services/wsService.ts | 89 | - |
@@ -3384,9 +3385,9 @@
 | BR-WS-DATA-001-GUARD-WS-WS-FS-001 | GUARD | BR-WS-DATA-001 | src-tauri/src/workspace/mod.rs | 49 | - |
 | BR-WS-STATE-009-EFFECT-WS-WS-FS-009 | EFFECT | BR-WS-STATE-009 term_ref: TERM-WS-003, TERM-WS-006 | src-tauri/src/workspace/operation.rs | 440 | WS-TIMELINE |
 | BR-WS-STATE-009-EFFECT-WS-WS-FS-010 | EFFECT | BR-WS-STATE-009 term_ref: TERM-WS-003, TERM-WS-006 | src-tauri/src/workspace/operation.rs | 511 | WS-TIMELINE |
-| BR-WS-DATA-005-IO-WS-WS-FS-023 | IO | BR-WS-DATA-005 | src-tauri/src/workspace/routes.rs | 752 | - |
-| BR-WS-DATA-005-IO-WS-WS-FS-024 | IO | BR-WS-DATA-005 | src-tauri/src/workspace/routes.rs | 767 | - |
-| BR-WS-OBS-001-RB-WS-WS-FS-001 | RB | BR-WS-OBS-001 | src-tauri/src/workspace/routes.rs | 1716 | - |
+| BR-WS-DATA-005-IO-WS-WS-FS-023 | IO | BR-WS-DATA-005 | src-tauri/src/workspace/routes.rs | 802 | - |
+| BR-WS-DATA-005-IO-WS-WS-FS-024 | IO | BR-WS-DATA-005 | src-tauri/src/workspace/routes.rs | 817 | - |
+| BR-WS-OBS-001-RB-WS-WS-FS-001 | RB | BR-WS-OBS-001 | src-tauri/src/workspace/routes.rs | 1766 | - |
 
 #### WS-OPERATION
 
@@ -3400,8 +3401,8 @@
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-007, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-007, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-007 | EFFECT | BR-WS-STATE-003, BR-WS-DATA-003, BR-WS-OBS-002 term_ref: TERM-WS-003, TERM-WS-004 | src-tauri/src/workspace/operation.rs | 2958 | - |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-003, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-003, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-003, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-003 | EFFECT | BR-WS-STATE-003, BR-WS-DATA-003, BR-WS-OBS-002, BR-WS-PERSIST-003 term_ref: TERM-WS-003, TERM-WS-004, TERM-WS-006 | src-tauri/src/workspace/operation.rs | 3521 | - |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-008, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-008 | EFFECT | BR-WS-STATE-003, BR-WS-PERSIST-003 term_ref: TERM-WS-003, TERM-WS-004 | src-tauri/src/workspace/operation.rs | 3544 | AG-TURN |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | BR-WS-STATE-003, BR-WS-DATA-003, BR-WS-OBS-002 term_ref: TERM-WS-003, TERM-WS-004 | src-tauri/src/workspace/routes.rs | 1962 | - |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | BR-WS-STATE-003, BR-WS-DATA-003, BR-WS-OBS-002 term_ref: TERM-WS-003, TERM-WS-007, TERM-ED-008, TERM-DE-003 | src-tauri/src/workspace/routes.rs | 2364 | DE-DIFF, ED-EDIT |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | BR-WS-STATE-003, BR-WS-DATA-003, BR-WS-OBS-002 term_ref: TERM-WS-003, TERM-WS-004 | src-tauri/src/workspace/routes.rs | 2012 | - |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | BR-WS-STATE-003, BR-WS-DATA-003, BR-WS-OBS-002 term_ref: TERM-WS-003, TERM-WS-007, TERM-ED-008, TERM-DE-003 | src-tauri/src/workspace/routes.rs | 2414 | DE-DIFF, ED-EDIT |
 
 #### WS-SAVE
 
@@ -3412,9 +3413,9 @@
 | BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 346 | - |
 | BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 363 | - |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301 | EFFECT | BR-WS-DATA-004 | src-tauri/src/workspace/listing.rs | 235 | - |
-| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | BR-WS-PERSIST-001, BR-WS-OBS-001, BR-WS-DATA-001 | src-tauri/src/workspace/routes.rs | 806 | - |
-| BR-WS-DATA-004-API-WS-WS-SAVE-304 | API | BR-WS-DATA-004 | src-tauri/src/workspace/routes.rs | 1783 | - |
-| BR-WS-DATA-004-API-WS-WS-SAVE-305 | API | BR-WS-DATA-004 | src-tauri/src/workspace/routes.rs | 1829 | - |
+| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | BR-WS-PERSIST-001, BR-WS-OBS-001, BR-WS-DATA-001 | src-tauri/src/workspace/routes.rs | 856 | - |
+| BR-WS-DATA-004-API-WS-WS-SAVE-304 | API | BR-WS-DATA-004 | src-tauri/src/workspace/routes.rs | 1833 | - |
+| BR-WS-DATA-004-API-WS-WS-SAVE-305 | API | BR-WS-DATA-004 | src-tauri/src/workspace/routes.rs | 1879 | - |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-302 | EFFECT | BR-WS-DATA-004 | src-tauri/src/workspace/save.rs | 99 | - |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-303 | EFFECT | BR-WS-DATA-004 | src-tauri/src/workspace/save.rs | 158 | - |
 | BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-001 | EFFECT | BR-WS-PERSIST-001 | src-tauri/src/workspace/save.rs | 238 | - |
@@ -4509,10 +4510,10 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-010 | RB | DE-DIFF | src/components/de/DiffAllActionsBar.tsx | 20 |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 459 |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-011 | RB | DE-DIFF | src/components/de/DiffList.tsx | 11 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx | 3677 |
-| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 222 |
+| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 224 |
 | BR-DE-DATA-001-RB-ED-ED-EDIT-395 | RB | ED-EDIT | src/components/ed/ReviewDocks.tsx | 114 |
 | BR-DE-DATA-001-RB-ED-ED-EDIT-396 | RB | ED-EDIT | src/components/ed/ReviewDocks.tsx | 242 |
 | BR-DE-DATA-001-RB-ED-ED-EDIT-403 | RB | ED-EDIT | src/components/ed/richDocDiffAdapter.ts | 130 |
@@ -4564,7 +4565,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 459 |
 | BR-DE-DATA-002-API-DE-DE-DIFF-025, BR-AG-DATA-008-API-DE-DE-DIFF-025 | API | DE-DIFF, AG-TURN | src/diffCore/udeSummary.ts | 4 |
 | BR-DE-DATA-002-EFFECT-DE-DE-DIFF-304 | EFFECT | DE-DIFF | src/services/deService.ts | 638 |
 | BR-DE-DATA-002-DATA-AG-AG-TOOL-060, BR-DE-DATA-001-DATA-AG-AG-TOOL-060 | DATA | AG-TOOL, DE-DIFF | src-tauri/src/ag/edit_projection.rs | 12 |
@@ -4655,7 +4656,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 459 |
 
 #### BR-DE-STATE-002
 
@@ -5344,8 +5345,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/HtmlCanvasEditor.tsx | 82 |
-| BR-ED-DATA-010-RB-ED-ED-EDIT-393 | RB | ED-EDIT | src/components/ed/HtmlCanvasEditor.tsx | 131 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/HtmlCanvasEditor.tsx | 84 |
+| BR-ED-DATA-010-RB-ED-ED-EDIT-393 | RB | ED-EDIT | src/components/ed/HtmlCanvasEditor.tsx | 145 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-174 | EFFECT | ED-EDIT | src/components/ed/html/HtmlFindReplaceBar.tsx | 5 |
 | BR-ED-DATA-010-RB-ED-ED-EDIT-352 | RB | ED-EDIT | src/components/ed/html/HtmlFindReplaceBar.tsx | 27 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-175 | EFFECT | ED-EDIT | src/components/ed/html/HtmlInlinePrompt.tsx | 4 |
@@ -5531,12 +5532,12 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 41 |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-351 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 75 |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-352 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 93 |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-353 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 106 |
-| BR-ED-DATA-013-QUERY-ED-ED-EDIT-357 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 180 |
-| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 222 |
+| BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 43 |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-351 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 77 |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-352 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 95 |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-353 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 108 |
+| BR-ED-DATA-013-QUERY-ED-ED-EDIT-357 | QUERY | ED-EDIT | src/components/ed/PlainTextEditor.tsx | 182 |
+| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 224 |
 | BR-ED-DATA-013-EFFECT-ED-ED-EDIT-356 | EFFECT | ED-EDIT | src/services/edLocate.ts | 142 |
 
 #### BR-ED-DATA-014
@@ -5654,7 +5655,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-CORE-STATE-001-RB-ED-ED-EDIT-356, BR-ED-STATE-003-RB-ED-ED-EDIT-356 | RB | ED-EDIT | src/components/ed/Editor.tsx | 1102 |
-| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 222 |
+| BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348 | RB | ED-EDIT, DE-DIFF | src/components/ed/PlainTextEditor.tsx | 224 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-355 | EFFECT | ED-EDIT | src/services/edLocate.ts | 93 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-394 | EFFECT | ED-EDIT | src/services/edLocate.ts | 124 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-395 | EFFECT | ED-EDIT | src/services/edLocate.ts | 155 |
@@ -5776,7 +5777,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1322 |
-| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | PRV-VIEW | src/components/prv/PrvPanel.tsx | 43 |
+| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | PRV-VIEW | src/components/prv/PrvPanel.tsx | 223 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 181 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-098 | RB | PRV-VIEW | src/components/prv/TablePreview.tsx | 92 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 201 |
@@ -5844,7 +5845,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/HtmlCanvasEditor.tsx | 82 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/HtmlCanvasEditor.tsx | 84 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-171, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-171 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/html/HtmlRibbon.tsx | 19 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | ED-EDIT, PRV-VIEW | src/htmlUde/inspectorRuntime.ts | 16 |
 | BR-PRV-DATA-004-IO-PRV-PRV-VIEW-019 | IO | PRV-VIEW | src/services/prvService.ts | 251 |
@@ -6023,7 +6024,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 375 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 376 |
 
 #### BR-SYS-DATA-005
 
@@ -6230,23 +6231,20 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-015 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 89 |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 156 |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-017 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 227 |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 311 |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 373 |
-| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-020 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 488 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 92 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 129 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 211 |
 
 #### BR-SYS-DATA-017
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-126 | RB | SYS-UI-BRIDGE | src/components/shell/CommandPalette.tsx | 43 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-126 | RB | SYS-UI-BRIDGE | src/components/shell/CommandPalette.tsx | 69 |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-101 | RB | SYS-UI-BRIDGE | src/components/shell/ShortcutHelpDialog.tsx | 27 |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-024 | RB | SYS-UI-BRIDGE | src/components/shell/TabStrip.tsx | 29 |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-025 | RB | SYS-UI-BRIDGE | src/components/shell/WorkspaceMenu.tsx | 29 |
 | BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-102 | QUERY | SYS-UI-BRIDGE | src/components/ui/ContextMenu.tsx | 46 |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-103 | RB | SYS-UI-BRIDGE | src/components/ui/ContextMenu.tsx | 471 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-103 | RB | SYS-UI-BRIDGE | src/components/ui/ContextMenu.tsx | 521 |
 | BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-104 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 134 |
 | BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-105 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 149 |
 | BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-106 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 181 |
@@ -6254,23 +6252,23 @@
 | BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-108 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 212 |
 | BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-109 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 226 |
 | BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-110 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 244 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-111 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 261 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-112 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 299 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-113 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 333 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-114 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 354 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-115 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 418 |
-| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-116 | GUARD | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 455 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-117 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 467 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-118 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 498 |
-| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-119 | API | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 517 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-120 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 538 |
-| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-121 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 579 |
-| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-122 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 703 |
-| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-123 | GUARD | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 769 |
-| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-124 | API | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 802 |
-| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-125 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 827 |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022 | RB | SYS-UI-BRIDGE | src/shell/App.tsx | 82 |
-| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023 | RB | SYS-UI-BRIDGE | src/shell/FloatingAgentApp.tsx | 56 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-111 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 262 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-112 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 300 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-113 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 334 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-114 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 355 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-115 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 419 |
+| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-116 | GUARD | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 456 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-117 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 468 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-118 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 499 |
+| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-119 | API | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 518 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-120 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 539 |
+| BR-SYS-DATA-017-QUERY-SYS-SYS-UI-BRIDGE-121 | QUERY | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 580 |
+| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-122 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 704 |
+| BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-123 | GUARD | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 773 |
+| BR-SYS-DATA-017-API-SYS-SYS-UI-BRIDGE-124 | API | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 817 |
+| BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-125 | EFFECT | SYS-UI-BRIDGE | src/services/commandRegistry.ts | 843 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022 | RB | SYS-UI-BRIDGE | src/shell/App.tsx | 84 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023 | RB | SYS-UI-BRIDGE | src/shell/FloatingAgentApp.tsx | 58 |
 | BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-026 | RB | SYS-UI-BRIDGE | src/store/tabsStore.ts | 204 |
 
 #### BR-SYS-OBS-001
@@ -6299,7 +6297,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/db/mod.rs | 675 |
+| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/db/mod.rs | 683 |
 
 #### BR-SYS-PERSIST-001 term_ref: TERM-AG-019
 
@@ -6333,12 +6331,12 @@
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013 | QUERY | APP-CLOSE | src/services/closeService.ts | 81 |
 | BR-SYS-STATE-004-API-SYS-APP-CLOSE-016 | API | APP-CLOSE | src/services/closeService.ts | 164 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | APP-CLOSE | src/services/closeService.ts | 204 |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 248 |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 254 |
 | BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013 | RB | APP-CLOSE | src/store/closeStore.ts | 98 |
 | BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | APP-CLOSE | src/store/tabsStore.ts | 216 |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 934 |
-| BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
-| BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1580 |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 936 |
+| BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1557 |
+| BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1630 |
 
 #### BR-SYS-STATE-005
 
@@ -6570,7 +6568,7 @@
 | --- | --- | --- | --- | --- |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-ACTION-BUS-005 | EFFECT | SYS-ACTION-BUS | src-tauri/src/action_engine/registry.rs | 298 |
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-006 | IO | SYS-ACTION-BUS | src-tauri/src/action_engine/router.rs | 37 |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 671 |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 673 |
 
 #### BR-TPL-DATA-001
 
@@ -6599,7 +6597,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-WS-DATA-001-RB-WS-WS-FS-029 | RB | WS-FS | src/components/ws/FileTree.tsx | 411 |
+| BR-WS-DATA-001-RB-WS-WS-FS-029 | RB | WS-FS | src/components/ws/FileTree.tsx | 410 |
 | BR-WS-DATA-001-RB-WS-WS-FS-030 | RB | WS-FS | src/components/ws/FileTreeNode.tsx | 119 |
 | BR-WS-DATA-001-QUERY-WS-WS-FS-007 | QUERY | WS-FS | src/services/wsService.ts | 30 |
 | BR-WS-DATA-001-API-WS-WS-FS-307 | API | WS-FS | src/services/wsService.ts | 74 |
@@ -6616,7 +6614,7 @@
 | BR-WS-DATA-001-EFFECT-WS-WS-FS-007 | EFFECT | WS-FS | src-tauri/src/workspace/fileops.rs | 100 |
 | BR-WS-DATA-001-EFFECT-WS-WS-FS-008 | EFFECT | WS-FS | src-tauri/src/workspace/listing.rs | 154 |
 | BR-WS-DATA-001-GUARD-WS-WS-FS-001 | GUARD | WS-FS | src-tauri/src/workspace/mod.rs | 49 |
-| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 806 |
+| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 856 |
 
 #### BR-WS-DATA-001 term_ref: TERM-AG-014
 
@@ -6669,8 +6667,8 @@
 | BR-WS-STATE-003-API-WS-WS-OPERATION-001, BR-WS-DATA-003-API-WS-WS-OPERATION-001, BR-WS-OBS-002-API-WS-WS-OPERATION-001 | API | WS-OPERATION | src-tauri/src/workspace/operation.rs | 2801 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-007, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-007, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-007 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 2958 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-003, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-003, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-003, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-003 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 3521 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 1962 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 2012 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2414 |
 
 #### BR-WS-DATA-003 term_ref: TERM-WS-003
 
@@ -6692,8 +6690,8 @@
 | BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | WS-SAVE | src/services/xlsxService.ts | 346 |
 | BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | WS-SAVE | src/services/xlsxService.ts | 363 |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301 | EFFECT | WS-SAVE | src-tauri/src/workspace/listing.rs | 235 |
-| BR-WS-DATA-004-API-WS-WS-SAVE-304 | API | WS-SAVE | src-tauri/src/workspace/routes.rs | 1783 |
-| BR-WS-DATA-004-API-WS-WS-SAVE-305 | API | WS-SAVE | src-tauri/src/workspace/routes.rs | 1829 |
+| BR-WS-DATA-004-API-WS-WS-SAVE-304 | API | WS-SAVE | src-tauri/src/workspace/routes.rs | 1833 |
+| BR-WS-DATA-004-API-WS-WS-SAVE-305 | API | WS-SAVE | src-tauri/src/workspace/routes.rs | 1879 |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-302 | EFFECT | WS-SAVE | src-tauri/src/workspace/save.rs | 99 |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-303 | EFFECT | WS-SAVE | src-tauri/src/workspace/save.rs | 158 |
 
@@ -6707,15 +6705,15 @@
 | BR-WS-DATA-005-GUARD-WS-WS-FS-020 | GUARD | WS-FS | src-tauri/src/workspace/book.rs | 51 |
 | BR-WS-DATA-005-IO-WS-WS-FS-021 | IO | WS-FS | src-tauri/src/workspace/book.rs | 118 |
 | BR-WS-DATA-005-IO-WS-WS-FS-022 | IO | WS-FS | src-tauri/src/workspace/book.rs | 143 |
-| BR-WS-DATA-005-IO-WS-WS-FS-023 | IO | WS-FS | src-tauri/src/workspace/routes.rs | 752 |
-| BR-WS-DATA-005-IO-WS-WS-FS-024 | IO | WS-FS | src-tauri/src/workspace/routes.rs | 767 |
+| BR-WS-DATA-005-IO-WS-WS-FS-023 | IO | WS-FS | src-tauri/src/workspace/routes.rs | 802 |
+| BR-WS-DATA-005-IO-WS-WS-FS-024 | IO | WS-FS | src-tauri/src/workspace/routes.rs | 817 |
 
 #### BR-WS-OBS-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 806 |
-| BR-WS-OBS-001-RB-WS-WS-FS-001 | RB | WS-FS | src-tauri/src/workspace/routes.rs | 1716 |
+| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 856 |
+| BR-WS-OBS-001-RB-WS-WS-FS-001 | RB | WS-FS | src-tauri/src/workspace/routes.rs | 1766 |
 
 #### BR-WS-OBS-002
 
@@ -6735,15 +6733,15 @@
 | --- | --- | --- | --- | --- |
 | BR-WS-STATE-003-API-WS-WS-OPERATION-001, BR-WS-DATA-003-API-WS-WS-OPERATION-001, BR-WS-OBS-002-API-WS-WS-OPERATION-001 | API | WS-OPERATION | src-tauri/src/workspace/operation.rs | 2801 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-007, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-007, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-007 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 2958 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 1962 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 2012 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2414 |
 
 #### BR-WS-PERSIST-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-WS-PERSIST-001-API-WS-WS-SAVE-306 | API | WS-SAVE | src/services/wsService.ts | 46 |
-| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 806 |
+| BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 856 |
 | BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-001 | EFFECT | WS-SAVE | src-tauri/src/workspace/save.rs | 238 |
 | BR-WS-PERSIST-001-RB-WS-WS-SAVE-002 | RB | WS-SAVE | src-tauri/src/workspace/save.rs | 290 |
 
@@ -6752,15 +6750,19 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005 | EFFECT | DATA-MIGRATE | src/services/workspaceService.ts | 196 |
-| BR-WS-PERSIST-002-RB-SYS-DATA-MIGRATE-001 | RB | DATA-MIGRATE | src/shell/App.tsx | 30 |
-| BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | DATA-MIGRATE | src/shell/Welcome.tsx | 19 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-006 | EFFECT | DATA-MIGRATE | src/services/workspaceService.ts | 299 |
+| BR-WS-PERSIST-002-RB-SYS-DATA-MIGRATE-001 | RB | DATA-MIGRATE | src/shell/App.tsx | 32 |
+| BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | DATA-MIGRATE | src/shell/Welcome.tsx | 21 |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-002 | RB | DATA-MIGRATE | src/shell/Workbench.tsx | 52 |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-004 | EFFECT | DATA-MIGRATE | src/store/workspaceShell.ts | 46 |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 34 |
-| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-002 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 71 |
-| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-003 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 99 |
-| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-001 | QUERY | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 116 |
-| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-002 | QUERY | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 140 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-002 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 77 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-003 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 105 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-007 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 127 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-008 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 156 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-009 | EFFECT | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 213 |
+| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-001 | QUERY | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 239 |
+| BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-002 | QUERY | DATA-MIGRATE | src-tauri/src/workspace/lifecycle.rs | 263 |
 
 #### BR-WS-PERSIST-003
 
@@ -6813,8 +6815,8 @@
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-007, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-007, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-007 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 2958 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-003, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-003, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-003, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-003 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 3521 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-008, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-008 | EFFECT | WS-OPERATION, AG-TURN | src-tauri/src/workspace/operation.rs | 3544 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 1962 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 2012 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2414 |
 
 #### BR-WS-STATE-003 term_ref: TERM-AG-014
 
@@ -6839,10 +6841,10 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-WS-STATE-010-RB-WS-WS-FS-032 | RB | WS-FS | src/components/ws/WorkspaceRemoveDialog.tsx | 14 |
+| BR-WS-STATE-010-RB-WS-WS-FS-032 | RB | WS-FS | src/components/ws/WorkspaceRemoveDialog.tsx | 16 |
 | BR-WS-STATE-010-EFFECT-WS-WS-FS-305 | EFFECT | WS-FS | src/services/workspaceService.ts | 244 |
 | BR-WS-STATE-010-API-WS-WS-FS-313 | API | WS-FS | src/services/workspaceService.ts | 274 |
-| BR-WS-STATE-010-API-WS-WS-FS-314 | API | WS-FS | src/services/workspaceService.ts | 336 |
+| BR-WS-STATE-010-API-WS-WS-FS-314 | API | WS-FS | src/services/workspaceService.ts | 361 |
 | BR-WS-STATE-010-RB-WS-WS-FS-034 | RB | WS-FS | src/store/workspaceShell.ts | 81 |
 
 #### TERM-AG-001
@@ -7103,7 +7105,7 @@
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | DE-DIFF, ED-EDIT | src/diffCore/navigator.ts | 14 |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | DE-DIFF | src/diffCore/types.ts | 5 |
 | BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | DE-DIFF | src/store/deStore.ts | 428 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2414 |
 
 #### TERM-DE-004
 
@@ -7116,7 +7118,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 459 |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 322 |
 | BR-DE-DATA-001-IO-DE-DE-DIFF-006, BR-DE-DATA-002-IO-DE-DE-DIFF-006 | IO | DE-DIFF | src-tauri/src/de/store.rs | 74 |
 
@@ -7198,7 +7200,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 387 |
+| BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 459 |
 | BR-AG-DATA-001-EFFECT-AG-AG-TURN-005 | EFFECT | AG-TURN | src/services/agContextCollector.ts | 662 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 982 |
 | BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009 | EFFECT | DE-DIFF | src/services/deService.ts | 615 |
@@ -7212,7 +7214,7 @@
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006 | GUARD | AG-TURN, ED-EDIT | src-tauri/src/ag/task.rs | 353 |
 | BR-SYS-STATE-008-API-AG-AG-TURN-003, BR-AG-DATA-001-API-AG-AG-TURN-003 | API | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/turn_control.rs | 857 |
 | BR-DE-DATA-002-EFFECT-WS-DE-DIFF-004 | EFFECT | DE-DIFF | src-tauri/src/workspace/diff_apply.rs | 232 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2414 |
 
 #### TERM-ED-011
 
@@ -7315,7 +7317,7 @@
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-007, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-007, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-007 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 2958 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-003, BR-WS-DATA-003-EFFECT-WS-WS-OPERATION-003, BR-WS-OBS-002-EFFECT-WS-WS-OPERATION-003, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-003 | EFFECT | WS-OPERATION | src-tauri/src/workspace/operation.rs | 3521 |
 | BR-WS-STATE-003-EFFECT-WS-WS-OPERATION-008, BR-WS-PERSIST-003-EFFECT-WS-WS-OPERATION-008 | EFFECT | WS-OPERATION, AG-TURN | src-tauri/src/workspace/operation.rs | 3544 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 1962 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002 | API | WS-OPERATION | src-tauri/src/workspace/routes.rs | 2012 |
 
 #### TERM-WS-006
 
@@ -7332,26 +7334,26 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-DATA-016-RB-AG-AG-TOOL-111 | RB | AG-TOOL | src-tauri/src/ag/format_convert_tools.rs | 138 |
-| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2364 |
+| BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2414 |
 
 ### 测试能力索引
 
-动态发现：前端测试文件 60；Rust 内联测试文件 176；Rust 集成测试文件 2；测试用例约 2379。
+动态发现：前端测试文件 60；Rust 内联测试文件 176；Rust 集成测试文件 2；测试用例约 2391。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
-| CORE | high | 11 | 399 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 69 | 1199 | component:9, integration:2, service:7, state:2, unit:49 | 8/8 → 3 |
-| WS | critical | 30 | 549 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
-| ED | critical | 51 | 1150 | component:6, service:10, state:1, unit:34 | 30/30 → 30 |
-| DE | critical | 27 | 624 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1175 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 3/4 → 4 |
+| CORE | high | 11 | 400 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
+| SYS | critical | 69 | 1211 | component:9, integration:2, service:7, state:2, unit:49 | 8/8 → 3 |
+| WS | critical | 31 | 572 | component:2, integration:1, service:5, unit:23 | 3/3 → 2 |
+| ED | critical | 51 | 1152 | component:6, service:10, state:1, unit:34 | 30/30 → 30 |
+| DE | critical | 27 | 625 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
+| AG | critical | 101 | 1178 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 3/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
-| DOC | critical | 40 | 608 | component:2, service:2, unit:36 | 1/1 → 1 |
+| DOC | critical | 40 | 611 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 14 | 312 | component:3, service:2, unit:9 | 4/4 → 3 |
 | REF | high | 13 | 313 | component:1, service:2, unit:10 | 1/1 → 1 |
-| AST | high | 11 | 64 | component:1, unit:10 | 1/1 → 1 |
-| KB | high | 4 | 24 | unit:4 | 0/0 → 0 |
+| AST | high | 11 | 65 | component:1, unit:10 | 1/1 → 1 |
+| KB | high | 4 | 25 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
 | ENT | critical | 14 | 67 | component:1, unit:13 | 0/0 → 0 |

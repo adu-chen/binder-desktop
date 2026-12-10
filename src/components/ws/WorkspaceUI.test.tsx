@@ -36,6 +36,10 @@ vi.mock("../../services/prvService", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/prvService")>();
   return { ...actual, exportBook: vi.fn() };
 });
+vi.mock("../../services/workspaceService", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/workspaceService")>();
+  return { ...actual, removeWorkspace: vi.fn().mockResolvedValue(undefined) };
+});
 vi.mock("../../services/agService", () => ({
   resolveDecision: vi.fn().mockResolvedValue({ taskRunId: "task", status: "cancelled" }),
   resolveDecisionAndContinue: vi.fn(),
@@ -69,6 +73,8 @@ import { executeUiCommand } from "../../services/uiCommandRegistry";
 import { readBookManifest, saveBookManifest } from "../../services/wsServiceBook";
 import { exportBook } from "../../services/prvService";
 import { BookExportDialog } from "./BookExportDialog";
+import { WorkspaceRemoveDialog } from "./WorkspaceRemoveDialog";
+import { removeWorkspace } from "../../services/workspaceService";
 
 function assertUnsavedTabCloseGuard() {
   tabsStore.reset();
@@ -556,7 +562,7 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
   it("点击＋弹出格式下拉，选文件夹后提交触发 ws.create_folder（根目录）", () => {
     const { container } = renderFileTree([dir("notes"), doc("a.md")]);
     fireEvent.click(container.querySelector('button[title="新建文件"]')!);
-    const labels = [...container.querySelectorAll(".ctx-menu-item")].map((b) => b.textContent);
+    const labels = [...container.querySelectorAll(".ui-menu__item")].map((b) => b.textContent);
     expect(labels).toEqual([
       "文件夹",
       "Markdown (.md)",
@@ -1352,5 +1358,46 @@ describe("书籍 EPUB 导出编排（WS-BOOK-MANIFEST-01 / PRV-EPUB-BOOK-01）",
       overwrite: false,
     });
     expect(onExported).toHaveBeenCalledWith("我的书.epub", 2);
+  });
+});
+
+
+// covers: BR-WS-PERSIST-002
+describe("WorkspaceRemoveDialog 真实移除（WS-CLEAN-01）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(removeWorkspace).mockResolvedValue(undefined);
+  });
+
+  it("默认从最近列表软移除（hide）并关闭弹窗", async () => {
+    const onClose = vi.fn();
+    render(<WorkspaceRemoveDialog workspace={{ workspaceId: "ws-b", rootPath: "/tmp/b" }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "从列表移除" }));
+    await waitFor(() => expect(vi.mocked(removeWorkspace)).toHaveBeenCalledWith("ws-b", "hide"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("删除本地数据需二次勾选，确认后按 purge 调用", async () => {
+    const onClose = vi.fn();
+    render(<WorkspaceRemoveDialog workspace={{ workspaceId: "ws-b", rootPath: "/tmp/b" }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("radio", { name: /删除本地工作区数据/ }));
+    const confirm = screen.getByRole("button", { name: "删除本地数据" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /我已知晓此操作不可恢复/ }));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(vi.mocked(removeWorkspace)).toHaveBeenCalledWith("ws-b", "purge"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("后端失败时保留弹窗并展示错误，不关闭", async () => {
+    const onClose = vi.fn();
+    vi.mocked(removeWorkspace).mockRejectedValueOnce(new Error("WS_REMOVE_FAILED: 数据库繁忙"));
+    render(<WorkspaceRemoveDialog workspace={{ workspaceId: "ws-b", rootPath: "/tmp/b" }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "从列表移除" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("移除失败");
+    expect(alert.textContent).toContain("数据库繁忙");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

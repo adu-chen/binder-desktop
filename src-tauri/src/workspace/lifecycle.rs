@@ -56,6 +56,12 @@ pub fn open_workspace(conn: &mut Connection, root_path: &str) -> rusqlite::Resul
              VALUES (?1, ?2, 0, ?3)",
             (&id, root_path, now_millis()),
         )?;
+    } else {
+        // 曾被「从最近列表移除」的工作区再次打开时回到列表，复用原 workspace_id 与历史。
+        tx.execute(
+            "UPDATE workspaces SET removed_from_recent = 0 WHERE workspace_id = ?1",
+            [&id],
+        )?;
     }
     set_unique_active(&tx, &id)?;
     tx.commit()?;
@@ -112,6 +118,123 @@ pub fn close_workspace(conn: &Connection, workspace_id: &str) -> rusqlite::Resul
     Ok(())
 }
 
+/** SQL 标识符引用（表名来自 sqlite_master，仍做最小转义防注入）。 */
+fn quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-007
+ * type:     EFFECT
+ * chain:    DATA-MIGRATE
+ * rules:    BR-WS-PERSIST-002
+ * boundary: in=workspaceId | out=removedWorkspaceRootOrNone(recentHidden,historyRetained) | effect=db_write | does_not=delete_user_documents_or_workspace_history
+ */
+/// 从最近列表软移除：置 removed_from_recent=1 并退出活动态；保留 .binder、时间轴与全部历史。
+pub fn remove_from_recent(
+    conn: &Connection,
+    workspace_id: &str,
+) -> rusqlite::Result<Option<String>> {
+    let root: Option<String> = conn
+        .query_row(
+            "SELECT root_path FROM workspaces WHERE workspace_id = ?1",
+            [workspace_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if root.is_some() {
+        conn.execute(
+            "UPDATE workspaces SET removed_from_recent = 1, is_active = 0 WHERE workspace_id = ?1",
+            [workspace_id],
+        )?;
+    }
+    Ok(root)
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-008
+ * type:     EFFECT
+ * chain:    DATA-MIGRATE
+ * rules:    BR-WS-PERSIST-002
+ * boundary: in=workspaceId | out=purgedWorkspaceScopedRowsAndRootPath | effect=db_write | does_not=delete_user_documents
+ */
+/// 物理删除 workspace 注册行及其全部 workspace_id 维度数据，返回 root_path 供调用方清理 .binder。
+pub fn purge_workspace(conn: &mut Connection, workspace_id: &str) -> rusqlite::Result<String> {
+    let root: String = conn.query_row(
+        "SELECT root_path FROM workspaces WHERE workspace_id = ?1",
+        [workspace_id],
+        |r| r.get(0),
+    )?;
+    let tx = conn.transaction()?;
+    let tables: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for table in tables {
+        if table == "workspaces" {
+            continue; // 父表最后删除，避免 FK 约束失败
+        }
+        let has_workspace_id = {
+            let mut stmt = tx.prepare(&format!("PRAGMA table_info({})", quote_ident(&table)))?;
+            let columns = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            let mut found = false;
+            for column in columns {
+                if column? == "workspace_id" {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if has_workspace_id {
+            tx.execute(
+                &format!("DELETE FROM {} WHERE workspace_id = ?1", quote_ident(&table)),
+                [workspace_id],
+            )?;
+        }
+    }
+    // 时间轴快照是跨 workspace 的内容寻址表：仅回收删除后不再被任何时间轴节点引用的快照。
+    tx.execute(
+        "DELETE FROM timeline_snapshots \
+         WHERE snapshot_ref NOT IN (SELECT snapshot_ref FROM timeline)",
+        [],
+    )?;
+    tx.execute("DELETE FROM workspaces WHERE workspace_id = ?1", [workspace_id])?;
+    tx.commit()?;
+    Ok(root)
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-009
+ * type:     EFFECT
+ * chain:    DATA-MIGRATE
+ * rules:    BR-WS-PERSIST-002
+ * boundary: in=workspaceRootPath | out=binderMetadataRemovedOrAbsent | effect=file_delete | does_not=delete_user_documents
+ */
+/// 删除 `<root>/.binder` 元数据目录（不跟随符号链接；目录不存在视为已清理）。
+pub(crate) fn purge_binder_metadata(root_path: &str) -> std::io::Result<bool> {
+    let binder = std::path::Path::new(root_path).join(".binder");
+    match std::fs::symlink_metadata(&binder) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || meta.is_file() {
+                std::fs::remove_file(&binder)?;
+            } else {
+                std::fs::remove_dir_all(&binder)?;
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+
 /**
  * @GOV
  * codes:    BR-WS-PERSIST-002-QUERY-WS-DATA-MIGRATE-001
@@ -146,8 +269,10 @@ pub fn active_workspace(conn: &Connection) -> rusqlite::Result<Option<WorkspaceR
  */
 /// 列出已注册 workspace（BR-WS-PERSIST-002：控制态可见可恢复）。
 pub fn list_workspaces(conn: &Connection) -> rusqlite::Result<Vec<WorkspaceRef>> {
-    let mut stmt = conn
-        .prepare("SELECT workspace_id, root_path, is_active FROM workspaces ORDER BY opened_at")?;
+    let mut stmt = conn.prepare(
+        "SELECT workspace_id, root_path, is_active FROM workspaces \
+         WHERE removed_from_recent = 0 ORDER BY opened_at",
+    )?;
     let rows = stmt.query_map([], |r| {
         Ok(WorkspaceRef {
             workspace_id: r.get(0)?,
@@ -221,5 +346,139 @@ mod tests {
 
         drop(conn);
         let _ = std::fs::remove_file(&path);
+    }
+
+    // covers: BR-WS-PERSIST-002
+    #[test]
+    fn remove_from_recent_hides_list_but_keeps_history_and_reopen_restores() {
+        let mut conn = fresh_db();
+        let a = open_workspace(&mut conn, "/ws/clean-a").unwrap();
+        conn.execute(
+            "INSERT INTO pending_diffs \
+             (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at) \
+             VALUES ('d-a', ?1, 'a.md', 'AG', 'pending', 'p-a', 1)",
+            [&a.workspace_id],
+        )
+        .unwrap();
+
+        let root = remove_from_recent(&conn, &a.workspace_id).unwrap();
+        assert_eq!(root.as_deref(), Some("/ws/clean-a"));
+        assert!(list_workspaces(&conn).unwrap().is_empty());
+        assert!(active_workspace(&conn).unwrap().is_none());
+        // 软移除保留历史行与 .binder 关联数据（workspace_id 不变）
+        let diffs: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pending_diffs WHERE workspace_id = ?1",
+                [&a.workspace_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(diffs, 1);
+        assert_eq!(remove_from_recent(&conn, "ws_missing").unwrap(), None);
+
+        // 再次打开同一 root 复用原 workspace_id，并重新出现在最近列表
+        let reopened = open_workspace(&mut conn, "/ws/clean-a").unwrap();
+        assert_eq!(reopened.workspace_id, a.workspace_id);
+        let list = list_workspaces(&conn).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].is_active);
+    }
+
+    // covers: BR-WS-PERSIST-002
+    #[test]
+    fn purge_workspace_deletes_target_scoped_rows_and_keeps_siblings() {
+        let mut conn = fresh_db();
+        let a = open_workspace(&mut conn, "/ws/clean-purge-a").unwrap();
+        let b = open_workspace(&mut conn, "/ws/clean-purge-b").unwrap();
+        for (workspace_id, diff, entry) in [
+            (&a.workspace_id, "d-a", "tl-a"),
+            (&b.workspace_id, "d-b", "tl-b"),
+        ] {
+            conn.execute(
+                "INSERT INTO pending_diffs \
+                 (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at) \
+                 VALUES (?1, ?2, 'a.md', 'AG', 'pending', ?1, 1)",
+                rusqlite::params![diff, workspace_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO timeline \
+                 (entry_id, workspace_id, rel_path, version_seq, entry_kind, snapshot_ref, created_at) \
+                 VALUES (?1, ?2, 'a.md', 1, 'save', ?1, 1)",
+                rusqlite::params![entry, workspace_id],
+            )
+            .unwrap();
+        }
+
+        conn.execute(
+            "INSERT INTO timeline_snapshots (snapshot_ref, content, created_at) \
+             VALUES ('tl-a', X'61', 1), ('tl-b', X'62', 1), ('shared', X'63', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO timeline \
+             (entry_id, workspace_id, rel_path, version_seq, entry_kind, snapshot_ref, created_at) \
+             VALUES ('tl-b2', ?1, 'a.md', 2, 'save', 'shared', 2)",
+            [&b.workspace_id],
+        )
+        .unwrap();
+
+        let root = purge_workspace(&mut conn, &a.workspace_id).unwrap();
+        assert_eq!(root, "/ws/clean-purge-a");
+        let remaining: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT workspace_id FROM workspaces").unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
+        };
+        assert_eq!(remaining, vec![b.workspace_id.clone()]);
+        for table in ["pending_diffs", "timeline"] {
+            let target: i64 = conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1"),
+                    [&a.workspace_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let sibling: i64 = conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1"),
+                    [&b.workspace_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(target, 0, "{table} target rows must be purged");
+            assert_eq!(
+                sibling,
+                if table == "timeline" { 2 } else { 1 },
+                "{table} sibling rows must be kept"
+            );
+        }
+        // 仅回收不再被任何时间轴节点引用的内容寻址快照；兄弟 workspace 引用的快照保留。
+        let snapshots: Vec<String> = {
+            let mut stmt = conn
+                .prepare("SELECT snapshot_ref FROM timeline_snapshots ORDER BY snapshot_ref")
+                .unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
+        };
+        assert_eq!(snapshots, vec!["shared", "tl-b"]);
+    }
+
+    // covers: BR-WS-PERSIST-002
+    #[test]
+    fn purge_binder_metadata_removes_only_binder_dir() {
+        let root = std::env::temp_dir().join(format!("binder_ws_clean_{}", now_millis()));
+        std::fs::create_dir_all(root.join(".binder")).unwrap();
+        std::fs::write(root.join(".binder/book.json"), b"{}").unwrap();
+        std::fs::write(root.join("doc.md"), b"keep").unwrap();
+
+        assert!(purge_binder_metadata(root.to_str().unwrap()).unwrap());
+        assert!(!root.join(".binder").exists());
+        assert!(root.join("doc.md").exists());
+        // 目录已不存在时视为已清理，不报错
+        assert!(!purge_binder_metadata(root.to_str().unwrap()).unwrap());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

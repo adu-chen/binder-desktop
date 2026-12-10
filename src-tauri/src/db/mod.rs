@@ -653,6 +653,14 @@ const MIGRATIONS: &[Migration] = &[
               CREATE INDEX IF NOT EXISTS idx_session_memory_ws_sess_status
                   ON session_memory_entries(workspace_id, session_id, status, enabled);",
     },
+    Migration {
+        version: 33,
+        // WS-CLEAN-01（BR-WS-PERSIST-002）：最近列表软移除。保留 workspaces 行与全部历史，
+        // 仅从 ws.list_workspaces 隐藏；再次打开同一 root_path 时清除标记并复用原 workspace_id。
+        sql: "ALTER TABLE workspaces ADD COLUMN removed_from_recent INTEGER NOT NULL DEFAULT 0;
+              CREATE INDEX IF NOT EXISTS idx_workspaces_recent
+                  ON workspaces(removed_from_recent, opened_at);",
+    },
 ];
 
 fn now_millis() -> i64 {
@@ -1462,10 +1470,10 @@ mod tests {
     fn migration_v32_adds_session_memory_entries() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate_to(&mut conn, 31);
-        assert_eq!(latest(), 32);
-        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        assert_eq!(latest(), 33);
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
         // 幂等复跑
-        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
 
         let columns: Vec<String> = conn
             .prepare("SELECT name FROM pragma_table_info('session_memory_entries')")
@@ -1515,7 +1523,7 @@ mod tests {
         assert_eq!(count, 1);
 
         // 再次迁移不得重复建表/丢数据
-        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
         let count_after: i64 = conn
             .query_row("SELECT COUNT(*) FROM session_memory_entries", [], |r| r.get(0))
             .unwrap();
@@ -1530,9 +1538,46 @@ mod tests {
         assert_eq!(default_tier, "explicit");
     }
 
+    // covers: BR-SYS-PERSIST-001
+    // covers: BR-WS-PERSIST-002
+    #[test]
+    fn migration_v33_adds_workspace_removed_from_recent() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 32);
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at)              VALUES ('ws1', '/tmp/ws1', 1, 100)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(latest(), 33);
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
+        // 幂等复跑
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
+
+        let columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('workspaces')")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(columns.iter().any(|column| column == "removed_from_recent"));
+
+        let (removed, root): (i64, String) = conn
+            .query_row(
+                "SELECT removed_from_recent, root_path FROM workspaces WHERE workspace_id='ws1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(removed, 0, "既有 workspace 默认回到最近列表");
+        assert_eq!(root, "/tmp/ws1", "迁移不得改写既有 root_path");
+    }
+
     // covers: BR-SYS-PERSIST-001, BR-AST-DATA-005
     #[test]
-    fn migration_v1_to_v32_full_chain_and_session_cascade_cleanup() {
+    fn migration_v1_to_v33_full_chain_and_session_cascade_cleanup() {
         let mut conn = Connection::open_in_memory().unwrap();
         // 从 v1 基线起步并写入早期持久化记录
         migrate_to(&mut conn, 1);
@@ -1558,14 +1603,14 @@ mod tests {
         )
         .unwrap();
 
-        // 连续升级 v1 -> latest(32)，并验证幂等复跑
-        assert_eq!(latest(), 32);
-        assert_eq!(migrate(&mut conn).unwrap(), 32);
-        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        // 连续升级 v1 -> latest(33)，并验证幂等复跑
+        assert_eq!(latest(), 33);
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
+        assert_eq!(migrate(&mut conn).unwrap(), 33);
         let meta_rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_meta", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(meta_rows, 32);
+        assert_eq!(meta_rows, 33);
 
         // v1 存量记录无损保留且 v10/v18 回填生效
         let (effect_status, batch_id): (String, String) = conn

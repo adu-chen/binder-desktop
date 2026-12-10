@@ -964,8 +964,8 @@ describe("LeftRail · 侧栏顺序与工作区精简", () => {
     fireEvent.click(screen.getByRole("button", { name: "workspace 菜单" }));
     fireEvent.click(screen.getByRole("button", { name: "从最近列表移除 /tmp/b" }));
     expect(screen.getByRole("dialog", { name: "移除工作区" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "从列表移除" }));
-    expect(screen.getByText(/占位：移除功能待接入/)).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /从最近列表移除/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "从列表移除" })).toBeTruthy();
     menuView.unmount();
 
     // Welcome 入口复用同一组件（直接以第二个 workspace 渲染，验证组件与数据解耦）

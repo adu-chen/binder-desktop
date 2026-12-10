@@ -190,6 +190,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.list_workspaces");
     reg.register("ws.switch_workspace");
     reg.register("ws.close_workspace");
+    reg.register("ws.remove_workspace");
     reg.register("ws.active_workspace");
     reg.register("ws.list_docs");
     reg.register("ws.search");
@@ -409,6 +410,7 @@ fn dispatch(
             "ws.list_workspaces" => route_list_workspaces(&state),
             "ws.switch_workspace" => route_switch_workspace(&request, &state),
             "ws.close_workspace" => route_close_workspace(&request, &state),
+            "ws.remove_workspace" => route_remove_workspace(&request, &state),
             "ws.active_workspace" => route_active_workspace(&state),
             "ws.list_docs" => route_list_docs(&state),
             "ws.search" => route_search(&request, &state),
@@ -589,7 +591,7 @@ fn dispatch(
     if routed.is_ok()
         && matches!(
             request.command.as_str(),
-            "ws.open_workspace" | "ws.switch_workspace" | "ws.close_workspace"
+            "ws.open_workspace" | "ws.switch_workspace" | "ws.close_workspace" | "ws.remove_workspace"
         )
     {
         if let Some(sessions) = app.try_state::<ComponentSessions>() {

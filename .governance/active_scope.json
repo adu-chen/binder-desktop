@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": "AG-IC-05",
-  "active_scope_file": ".governance/scopes/AG-IC-05.json",
+  "active_scope_id": "WS-CLEAN-01",
+  "active_scope_file": ".governance/scopes/WS-CLEAN-01.json",
   "parallel_scope_ids": [],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "主 Scope：AG-IC-05（Agent 统一右键菜单）。"
+  "note": "主 Scope：WS-CLEAN-01（工作区移除弹窗真实接线 + FileTree 旧菜单收口）。"
 }

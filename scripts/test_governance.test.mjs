@@ -236,7 +236,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.WS.frontend_owned).toBe(3); // 2026-12-09：L0-2 新增 workspaceService.switch.test.ts（BR-WS-STATE-010 覆盖）
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(65); // 2026-12-10：WS-IC-04 文件树三面右键菜单 +4（61→65）；2026-12-09：+2 工作区切换事务用例（BR-WS-STATE-010）；2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(68); // 2026-12-10：WS-CLEAN-01 工作区移除真实接线 +3（65→68）；WS-IC-04 文件树三面右键菜单 +4（61→65）；2026-12-09：+2 工作区切换事务用例（BR-WS-STATE-010）；2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')

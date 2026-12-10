@@ -294,6 +294,31 @@ export async function closeWorkspace(): Promise<void> {
 }
 
 /**
+ * 从最近列表移除（hide，保留历史）或物理删除本地工作区数据（purge，保留磁盘文档）。
+ * 若被移除的是当前活动 workspace，安全复位下游 store 并回到欢迎页。
+ * @GOV
+ * codes:    BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-006
+ * type:     EFFECT
+ * chain:    DATA-MIGRATE
+ * rules:    BR-WS-PERSIST-002
+ * boundary: in=WorkspaceIdAndRemoveMode | out=RecentWorkspaceListProjectionAndOptionalWelcomeReturn | effect=store | does_not=own_db_truth
+ */
+export async function removeWorkspace(
+  workspaceId: string,
+  mode: "hide" | "purge",
+): Promise<void> {
+  const active = workspaceShell.getSnapshot().activeWorkspace;
+  await callCommand("ws.remove_workspace", { workspaceId, purge: mode === "purge" });
+  if (active?.workspaceId === workspaceId) {
+    await withEditorOpenTabsPersistenceSuspended(async () => {
+      resetDownstreamStores();
+      workspaceShell._projectActive(null);
+    });
+  }
+  await loadRecentWorkspaces();
+}
+
+/**
  * 启动恢复：投影后端当前活动 workspace（无则保持欢迎页）。
  * 死项目探测：恢复前以 ws.list_docs 探 root 可达——读目录失败（目录被删/移）→ ws.close_workspace +
  * 停欢迎页 + 提示，避免进入坏掉的工作台。可达则用探测结果预置文件树（FileTree 仅 idle 时再加载）。

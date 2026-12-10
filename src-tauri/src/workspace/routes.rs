@@ -109,6 +109,56 @@ pub(crate) fn route_close_workspace(
     Ok(serde_json::json!({ "workspace_id": workspace_id, "closed": true }))
 }
 
+/// 路由 `ws.remove_workspace`：默认软移除（保留历史，仅离开最近列表）；purge=true 时
+/// 物理删除 workspace 维度数据与 `<root>/.binder`，磁盘文档文件保留（WS-CLEAN-01）。
+pub(crate) fn route_remove_workspace(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let workspace_id = request
+        .params
+        .get("workspaceId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| IpcError::new("WS_ID_REQUIRED", "缺少 workspaceId 参数", false, false))?;
+    let purge = request
+        .params
+        .get("purge")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    let root_path = if purge {
+        let root = {
+            let mut conn = lock_db(state)?;
+            workspace::lifecycle::purge_workspace(&mut conn, workspace_id)
+                .map_err(|e| IpcError::new("WS_REMOVE_FAILED", &e.to_string(), true, false))?
+        };
+        // 数据库清理已完成后再删 .binder；即使文件清理失败也不会留下“已注册但无历史”的半状态。
+        workspace::lifecycle::purge_binder_metadata(&root).map_err(|e| {
+            IpcError::new(
+                "WS_PURGE_IO",
+                &format!("Binder 本地数据已移除，但 .binder 清理失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        root
+    } else {
+        let conn = lock_db(state)?;
+        workspace::lifecycle::remove_from_recent(&conn, workspace_id)
+            .map_err(|e| IpcError::new("WS_REMOVE_FAILED", &e.to_string(), true, false))?
+            .ok_or_else(|| {
+                IpcError::new("WS_WORKSPACE_NOT_FOUND", "workspace 不存在", false, false)
+            })?
+    };
+
+    Ok(serde_json::json!({
+        "workspace_id": workspace_id,
+        "root_path": root_path,
+        "purged": purge,
+    }))
+}
+
 /// 路由 `ws.active_workspace`：回当前活动 workspace（启动恢复入口；无则 null）。
 pub(crate) fn route_active_workspace(state: &AppState) -> Result<serde_json::Value, IpcError> {
     let conn = lock_db(state)?;

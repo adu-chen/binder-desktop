@@ -24,8 +24,7 @@ import { exportDoc } from "../../services/prvService";
 import { FileTreeNode, type TreeNode, type FileNodeState } from "./FileTreeNode";
 import { isPreviewOnlyFormat, opensInEditor } from "../../types/fileFormats";
 import { BookExportDialog } from "./BookExportDialog";
-import { ContextMenu } from "../shell/ContextMenu";
-import { SurfaceContextMenu } from "../ui/ContextMenu";
+import { ContextMenu, SurfaceContextMenu } from "../ui/ContextMenu";
 import { registerCommands, type CommandContext, type CommandDef } from "../../services/commandRegistry";
 
 /**
@@ -1095,6 +1094,7 @@ export function FileTree({
       x={newMenu.x}
       y={newMenu.y}
       onClose={() => setNewMenu(null)}
+      selectOnMouseDown
     />
   );
 
