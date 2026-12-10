@@ -212,7 +212,7 @@ export function Workbench() {
         id: "view.toggle_sidebar",
         label: "显示/隐藏侧栏",
         category: "view",
-        shortcut: "Mod+B",
+        shortcut: "Mod+Alt+B",
         scope: "workbench",
         allowInInput: true,
         nativeMenu: true,
@@ -242,6 +242,46 @@ export function Workbench() {
             }
             return !prev;
           });
+        },
+      },
+      {
+        id: "view.panel.files",
+        label: "切换到工作区文件树",
+        category: "navigation",
+        scope: "workbench",
+        run: () => {
+          setActivePanel("files");
+          setSideVisible(true);
+        },
+      },
+      {
+        id: "view.panel.agent",
+        label: "切换到 Agent 会话列表",
+        category: "navigation",
+        scope: "workbench",
+        run: () => {
+          setActivePanel("agent");
+          setSideVisible(true);
+        },
+      },
+      {
+        id: "view.panel.memory",
+        label: "切换到记忆库",
+        category: "navigation",
+        scope: "workbench",
+        run: () => {
+          setActivePanel("memory");
+          setSideVisible(true);
+        },
+      },
+      {
+        id: "view.panel.timeline",
+        label: "切换到时间线",
+        category: "navigation",
+        scope: "workbench",
+        run: () => {
+          setActivePanel("timeline");
+          setSideVisible(true);
         },
       },
     ]);

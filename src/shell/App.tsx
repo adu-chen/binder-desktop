@@ -10,11 +10,13 @@ import { closeStore } from "../store/closeStore";
 import { getThemePreference, setThemePreference, useThemePreference } from "../store/themeStore";
 import {
   executeCommand,
+  formatShortcut,
   installGlobalContextMenuGuard,
   installGlobalKeybindingDispatcher,
   registerCommands,
   scheduleNativeMenuSync,
 } from "../services/commandRegistry";
+import { ContextMenu as UiContextMenu } from "../components/ui/ContextMenu";
 import { CloseConfirmDialog } from "../components/shell/CloseConfirmDialog";
 import { CommandPalette } from "../components/shell/CommandPalette";
 import { ShortcutHelpDialog } from "../components/shell/ShortcutHelpDialog";
@@ -91,6 +93,7 @@ export function App() {
   const themePreference = useThemePreference();
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; text: string } | null>(null);
 
   useEffect(() => {
     void restoreActiveWorkspace();
@@ -99,10 +102,13 @@ export function App() {
     });
   }, []);
 
-  // SYS-IC-01：安装全局右键兜底（消除 WKWebView Reload/Inspect 泄漏）与统一快捷键分发器。
+  // SYS-IC-01 / SYS-IC-05：安装全局右键兜底（屏蔽 WKWebView Reload/Inspect 泄漏，只读文本选区提供轻量复制菜单）与统一快捷键分发器。
   useEffect(() => {
     const isDev = Boolean(import.meta.env?.DEV);
-    const stopContextMenuGuard = installGlobalContextMenuGuard({ isDev });
+    const stopContextMenuGuard = installGlobalContextMenuGuard({
+      isDev,
+      onReadOnlySelectionContextMenu: (detail) => setSelectionMenu(detail),
+    });
     const stopKeybindingDispatcher = installGlobalKeybindingDispatcher({ isDev });
     const unregisterGlobalCommands = registerCommands([
       {
@@ -342,6 +348,25 @@ export function App() {
       <CloseConfirmDialog />
       <CommandPalette open={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
       <ShortcutHelpDialog open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
+      {selectionMenu && (
+        <UiContextMenu
+          ariaLabel="选区菜单"
+          x={selectionMenu.x}
+          y={selectionMenu.y}
+          onClose={() => setSelectionMenu(null)}
+          items={[
+            {
+              type: "item",
+              id: "readonly.copy",
+              label: "复制",
+              shortcut: formatShortcut("Mod+C"),
+              onSelect: () => {
+                void navigator.clipboard?.writeText(selectionMenu.text);
+              },
+            },
+          ]}
+        />
+      )}
     </>
   );
 }

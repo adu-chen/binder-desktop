@@ -1138,6 +1138,77 @@ describe("SYS-IC-04 · IME 守卫、右键焦点保护与命令面板", () => {
       d1();
     }
   });
+
+  it("SYS-IC-05: ContextMenu 外层滚动与缩放自动收起（菜单内滚动不误关），backdrop 右键一步穿透重定位", async () => {
+    const onClose = vi.fn();
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const onUnderlyingCtx = vi.fn();
+    target.addEventListener("contextmenu", onUnderlyingCtx);
+    const origElemFromPoint = document.elementFromPoint;
+    Object.defineProperty(document, "elementFromPoint", {
+      value: vi.fn(() => target),
+      configurable: true,
+    });
+    const { container, unmount } = render(
+      <UiContextMenu
+        ariaLabel="滚动与穿透测试菜单"
+        items={[{ type: "item", id: "copy", label: "复制", onSelect: vi.fn() }]}
+        x={20}
+        y={20}
+        onClose={onClose}
+      />,
+    );
+    try {
+      const menuEl = screen.getByRole("menu", { name: "滚动与穿透测试菜单" });
+      // 菜单内部滚动不触发关闭
+      fireEvent.scroll(menuEl);
+      expect(onClose).not.toHaveBeenCalled();
+
+      // 外层容器滚动自动收起
+      fireEvent.scroll(target);
+      expect(onClose).toHaveBeenCalledTimes(1);
+
+      // 窗口缩放自动收起
+      fireEvent(window, new Event("resize"));
+      expect(onClose).toHaveBeenCalledTimes(2);
+
+      // backdrop 右键：关闭旧菜单并在微任务中穿透重派给底层目标
+      const backdrop = container.querySelector(".ui-menu-backdrop") as HTMLElement;
+      fireEvent.contextMenu(backdrop, { clientX: 88, clientY: 99 });
+      expect(onClose).toHaveBeenCalledTimes(3);
+      await waitFor(() => expect(onUnderlyingCtx).toHaveBeenCalledTimes(1));
+    } finally {
+      unmount();
+      target.remove();
+      Object.defineProperty(document, "elementFromPoint", {
+        value: origElemFromPoint,
+        configurable: true,
+      });
+    }
+  });
+
+  it("SYS-IC-05: CommandPalette 支持搜索并切换已打开标签页", () => {
+    resetCommandRegistryForTest();
+    tabsStore.reset();
+    tabsStore.openDoc("notes/alpha.md");
+    tabsStore.openDoc("notes/beta.md");
+    const [alphaTab] = tabsStore.getSnapshot().tabs;
+    const onClose = vi.fn();
+    try {
+      render(<CommandPalette open onClose={onClose} />);
+      const searchInput = screen.getByLabelText("搜索命令");
+      fireEvent.change(searchInput, { target: { value: "alpha" } });
+      expect(screen.getByRole("option", { name: /alpha\.md/ })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: /beta\.md/ })).toBeNull();
+
+      fireEvent.keyDown(searchInput, { key: "Enter" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(tabsStore.getSnapshot().activeTabId).toBe(alphaTab.id);
+    } finally {
+      tabsStore.reset();
+    }
+  });
 });
 
 }

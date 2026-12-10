@@ -160,6 +160,26 @@ export function ContextMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y]);
 
+  // 视口尺寸变化或页面/外层容器滚动时自动收起，避免浮层悬空漂移；菜单内部自身滚动不误关。
+  useEffect(() => {
+    const handleResize = () => onClose();
+    const handleScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node) {
+        if (menuRef.current?.contains(target) || subMenuRef.current?.contains(target)) {
+          return;
+        }
+      }
+      onClose();
+    };
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [onClose]);
+
   useEffect(() => {
     if (openSubmenuIndex === null || !openSubmenuEntry) return;
     const parentMenu = menuRef.current;
@@ -314,7 +334,37 @@ export function ContextMenu({
         onClick={onClose}
         onContextMenu={(event) => {
           event.preventDefault();
+          const clientX = event.clientX;
+          const clientY = event.clientY;
+          const backdropEl = event.currentTarget;
+          const prevPointerEvents = backdropEl.style.pointerEvents;
+          backdropEl.style.pointerEvents = "none";
+          const underlying =
+            typeof document.elementFromPoint === "function"
+              ? document.elementFromPoint(clientX, clientY)
+              : null;
+          backdropEl.style.pointerEvents = prevPointerEvents;
           onClose();
+          if (
+            underlying &&
+            underlying !== backdropEl &&
+            !menuRef.current?.contains(underlying) &&
+            !subMenuRef.current?.contains(underlying)
+          ) {
+            queueMicrotask(() => {
+              if (underlying.isConnected) {
+                underlying.dispatchEvent(
+                  new MouseEvent("contextmenu", {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX,
+                    clientY,
+                    button: 2,
+                  }),
+                );
+              }
+            });
+          }
         }}
       />
       <div

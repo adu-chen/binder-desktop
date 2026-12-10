@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../ui/Dialog";
+import { tabsStore, useTabsStore, type OpenTab } from "../../store/tabsStore";
 import {
   executeCommand,
   formatShortcut,
@@ -25,6 +26,26 @@ export interface CommandPaletteProps {
   onClose: () => void;
 }
 
+type PaletteEntry =
+  | {
+      kind: "command";
+      key: string;
+      badge?: string;
+      label: string;
+      detail?: string;
+      shortcut?: string;
+      cmd: CommandDef;
+    }
+  | {
+      kind: "tab";
+      key: string;
+      badge: string;
+      label: string;
+      detail: string;
+      shortcut?: string;
+      tab: OpenTab;
+    };
+
 function isPaletteExecutable(cmd: CommandDef): boolean {
   if (cmd.id === "view.command_palette") return false;
   // 仅收录可无右键上下文独立执行的命令（排除依赖右键 target 的 surface 专用命令）。
@@ -37,9 +58,14 @@ function isPaletteExecutable(cmd: CommandDef): boolean {
   return true;
 }
 
+function getTabBaseName(relPath: string): string {
+  const parts = relPath.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? relPath;
+}
+
 /**
- * SYS-IC-04 · 命令面板（Mod+Shift+P）：
- * 完全从 CommandRegistry 动态派生当前可执行命令，支持关键词过滤与键盘导航，零占位。
+ * SYS-IC-04 / SYS-IC-05 · 命令面板（Mod+Shift+P）：
+ * 动态汇聚 CommandRegistry 可执行命令与当前已打开标签页，支持关键词过滤与键盘导航，零占位。
  * @GOV
  * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-126
  * type:     RB
@@ -49,6 +75,7 @@ function isPaletteExecutable(cmd: CommandDef): boolean {
  */
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const [commands, setCommands] = useState<CommandDef[]>(() => listCommands());
+  const { tabs, activeTabId } = useTabsStore();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -63,10 +90,10 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     });
   }, [open]);
 
-  const filtered = useMemo(() => {
+  const filtered = useMemo<PaletteEntry[]>(() => {
     const q = query.trim().toLowerCase();
     const eligible = commands.filter(isPaletteExecutable);
-    const matched = q
+    const matchedCmds = (q
       ? eligible.filter((cmd) => {
           const catLabel = cmd.category ? CATEGORY_LABELS[cmd.category] : "";
           return (
@@ -75,9 +102,40 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             catLabel.toLowerCase().includes(q)
           );
         })
-      : eligible;
-    return matched.sort((a, b) => a.label.localeCompare(b.label, "zh-Hans-CN"));
-  }, [commands, query]);
+      : eligible
+    )
+      .sort((a, b) => a.label.localeCompare(b.label, "zh-Hans-CN"))
+      .map<PaletteEntry>((cmd) => ({
+        kind: "command",
+        key: `cmd:${cmd.id}`,
+        badge: cmd.category ? CATEGORY_LABELS[cmd.category] : undefined,
+        label: cmd.label,
+        shortcut: formatShortcut(cmd.shortcut),
+        cmd,
+      }));
+
+    const matchedTabs = tabs
+      .filter((tab) => {
+        if (!q) return true;
+        const base = getTabBaseName(tab.path).toLowerCase();
+        const badge = tab.kind === "preview" ? "预览标签" : "标签页";
+        return (
+          base.includes(q) ||
+          tab.path.toLowerCase().includes(q) ||
+          badge.includes(q)
+        );
+      })
+      .map<PaletteEntry>((tab) => ({
+        kind: "tab",
+        key: `tab:${tab.id}`,
+        badge: tab.kind === "preview" ? "预览标签" : "标签页",
+        label: getTabBaseName(tab.path),
+        detail: tab.id === activeTabId ? `${tab.path}（当前）` : tab.path,
+        tab,
+      }));
+
+    return [...matchedCmds, ...matchedTabs];
+  }, [commands, tabs, activeTabId, query]);
 
   useEffect(() => {
     setCursor((prev) => {
@@ -88,9 +146,13 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   if (!open) return null;
 
-  const runCommand = (cmd: CommandDef) => {
+  const runEntry = (entry: PaletteEntry) => {
     onClose();
-    void executeCommand(cmd.id);
+    if (entry.kind === "tab") {
+      tabsStore.activate(entry.tab.id);
+      return;
+    }
+    void executeCommand(entry.cmd.id);
   };
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -110,7 +172,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     } else if (event.key === "Enter") {
       event.preventDefault();
       const chosen = filtered[cursor];
-      if (chosen) runCommand(chosen);
+      if (chosen) runEntry(chosen);
     }
   };
 
@@ -132,7 +194,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             setCursor(0);
           }}
           onKeyDown={onInputKeyDown}
-          placeholder="输入命令名称或快捷键功能…"
+          placeholder="输入命令名称、面板或已打开标签页…"
           aria-label="搜索命令"
           style={{
             width: "100%",
@@ -162,18 +224,16 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               未找到匹配的可用命令
             </div>
           ) : (
-            filtered.map((cmd, idx) => {
+            filtered.map((entry, idx) => {
               const active = idx === cursor;
-              const catLabel = cmd.category ? CATEGORY_LABELS[cmd.category] : undefined;
-              const shortcutText = formatShortcut(cmd.shortcut);
               return (
                 <button
-                  key={cmd.id}
+                  key={entry.key}
                   type="button"
                   role="option"
                   aria-selected={active}
                   onMouseEnter={() => setCursor(idx)}
-                  onClick={() => runCommand(cmd)}
+                  onClick={() => runEntry(entry)}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -191,16 +251,29 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   }}
                 >
                   <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                    {catLabel && (
+                    {entry.badge && (
                       <span style={{ fontSize: 11, color: "var(--ink-4)", flexShrink: 0 }}>
-                        {catLabel}
+                        {entry.badge}
                       </span>
                     )}
                     <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {cmd.label}
+                      {entry.label}
                     </span>
+                    {entry.detail && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: "var(--ink-4)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {entry.detail}
+                      </span>
+                    )}
                   </span>
-                  {shortcutText && (
+                  {entry.shortcut && (
                     <kbd
                       style={{
                         fontFamily: "var(--font-mono, ui-monospace, monospace)",
@@ -213,7 +286,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                         flexShrink: 0,
                       }}
                     >
-                      {shortcutText}
+                      {entry.shortcut}
                     </kbd>
                   )}
                 </button>

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "SYS-IC-05",
+  "scope_id": "SYS-IC-05",
+  "task_id": "SYS-IC-05",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类显式指令“落地并生成指令”，授权 SYS 工作组落地全生命周期自检修复批 SYS-IC-05。",
+  "scope_reason": "修复 scheduleNativeMenuSync 单 Timer 覆盖丢包、释放 Mod+B 还给富文本加粗（侧栏改 Mod+Alt+B）、修复独立悬浮窗 Cmd+W 误关主窗标签、增强 ContextMenu 滚动/缩放自动关闭与单次右键即时切换、为只读选区提供统一复制右键兜底、扩展命令面板支持面板切换与已打开标签快切。",
+  "issue_trace": null,
+  "allowed_files": [
+    ".governance/scopes/SYS-IC-05.json",
+    "src/services/commandRegistry.ts",
+    "src/components/ui/ContextMenu.tsx",
+    "src/components/shell/CommandPalette.tsx",
+    "src/shell/App.tsx",
+    "src/shell/Workbench.tsx",
+    "src/shell/FloatingAgentApp.tsx",
+    "src-tauri/src/ipc/native_menu.rs",
+    "src/components/shell/ShellComponents.test.tsx",
+    "src/services/systemRuntime.test.ts",
+    "src/shell/FloatingAgentApp.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

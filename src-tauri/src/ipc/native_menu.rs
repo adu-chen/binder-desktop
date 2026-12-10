@@ -143,6 +143,7 @@ pub fn is_float_window_command(command_id: &str) -> bool {
             | MENU_EDIT_COPY_ID
             | MENU_EDIT_PASTE_ID
             | MENU_EDIT_SELECT_ALL_ID
+            | MENU_TAB_CLOSE_ID
             | MENU_WINDOW_CLOSE_ID
     )
 }
@@ -403,7 +404,7 @@ pub fn install_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         "显示侧栏",
         false,
         true,
-        Some("CmdOrCtrl+B"),
+        Some("CmdOrCtrl+Alt+B"),
     )?;
     let toggle_agent = CheckMenuItem::with_id(
         app,
@@ -534,6 +535,7 @@ mod tests {
             MENU_EDIT_COPY_ID,
             MENU_EDIT_PASTE_ID,
             MENU_EDIT_SELECT_ALL_ID,
+            MENU_TAB_CLOSE_ID,
             MENU_WINDOW_CLOSE_ID,
         ] {
             assert!(is_float_window_command(allowed), "expected float-allowed: {allowed}");
@@ -542,7 +544,6 @@ mod tests {
             MENU_APP_SETTINGS_ID,
             MENU_DOC_SAVE_ID,
             MENU_DOC_SAVE_ALL_ID,
-            MENU_TAB_CLOSE_ID,
             MENU_VIEW_COMMAND_PALETTE_ID,
             MENU_VIEW_TOGGLE_SIDEBAR_ID,
             MENU_VIEW_TOGGLE_AGENT_ID,

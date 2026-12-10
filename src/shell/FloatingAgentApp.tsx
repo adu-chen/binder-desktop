@@ -1,12 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setThemePreference } from "../store/themeStore";
 import { AgentPanel } from "../components/ag/AgentPanel";
+import { ContextMenu as UiContextMenu } from "../components/ui/ContextMenu";
 import { getFloatingSessionId, startAgentFloatClient } from "../services/agentFloatBridge";
 import { initReferenceDragBridge } from "../services/referenceDrag";
 import {
   executeCommand,
+  formatShortcut,
   installGlobalContextMenuGuard,
   installGlobalKeybindingDispatcher,
   registerCommands,
@@ -62,12 +64,16 @@ function dispatchFloatingEditFallback(action: "undo" | "redo" | "cut" | "copy" |
  */
 export function FloatingAgentApp() {
   const sessionId = getFloatingSessionId();
+  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; text: string } | null>(null);
 
   useEffect(() => {
     const isDev = Boolean(import.meta.env?.DEV);
     const stopFloatClient = startAgentFloatClient(sessionId);
     const stopDragBridge = initReferenceDragBridge();
-    const stopContextMenuGuard = installGlobalContextMenuGuard({ isDev });
+    const stopContextMenuGuard = installGlobalContextMenuGuard({
+      isDev,
+      onReadOnlySelectionContextMenu: (detail) => setSelectionMenu(detail),
+    });
     const stopKeybindingDispatcher = installGlobalKeybindingDispatcher({ isDev });
     const unregisterFloatCommands = registerCommands([
       {
@@ -119,10 +125,21 @@ export function FloatingAgentApp() {
         run: () => dispatchFloatingEditFallback("paste"),
       },
       {
-        id: "window.close",
+        id: "tab.close",
         label: "关闭悬浮窗",
         category: "window",
         shortcut: "Mod+W",
+        scope: "global",
+        allowInInput: true,
+        run: () => {
+          void getCurrentWindow().close();
+        },
+      },
+      {
+        id: "window.close",
+        label: "关闭窗口",
+        category: "window",
+        shortcut: "Mod+Shift+W",
         scope: "global",
         allowInInput: true,
         run: () => {
@@ -186,6 +203,25 @@ export function FloatingAgentApp() {
   return (
     <div className="floating-agent-shell" data-ui-target="floating-agent-shell">
       <AgentPanel sessionId={sessionId} windowMode="floating" />
+      {selectionMenu && (
+        <UiContextMenu
+          ariaLabel="选区菜单"
+          x={selectionMenu.x}
+          y={selectionMenu.y}
+          onClose={() => setSelectionMenu(null)}
+          items={[
+            {
+              type: "item",
+              id: "readonly.copy",
+              label: "复制",
+              shortcut: formatShortcut("Mod+C"),
+              onSelect: () => {
+                void navigator.clipboard?.writeText(selectionMenu.text);
+              },
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

@@ -101,6 +101,7 @@ import {
   registerCommands,
   resetCommandRegistryForTest,
   resolveSurfaceMenu,
+  scheduleNativeMenuSync,
 } from "./commandRegistry";
 
 // Migrated intact from src/services/closeService.test.ts.
@@ -2724,6 +2725,61 @@ describe("SYS-IC-01: CommandRegistry、快捷键分发、全局右键兜底与�
       stopDev();
       blank.remove();
       input.remove();
+    }
+  });
+
+  it("SYS-IC-05: scheduleNativeMenuSync 窗口内按 id 合并多次补丁，避免 App 主题与 Workbench 启停同步互冲丢失", async () => {
+    vi.useFakeTimers();
+    const invokeMock = vi.mocked(invoke);
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue({ correlation_id: "ok", result: { requested: 3, updated: 3 } });
+    try {
+      scheduleNativeMenuSync(() => [
+        { id: "view.theme.dark", enabled: true, checked: true },
+        { id: "doc.save", enabled: false },
+      ]);
+      scheduleNativeMenuSync(() => [
+        { id: "doc.save", enabled: true },
+        { id: "view.toggle_sidebar", enabled: true, checked: true },
+      ]);
+      await vi.advanceTimersByTimeAsync(80);
+      expect(invokeMock).toHaveBeenCalledTimes(1);
+      const [, payload] = invokeMock.mock.calls[0] as [string, { request: { command: string; params: { items: Array<{ id: string; enabled?: boolean; checked?: boolean }> } } }];
+      expect(payload.request.command).toBe("sys.sync_native_menu");
+      expect(payload.request.params.items).toEqual(expect.arrayContaining([
+        { id: "view.theme.dark", enabled: true, checked: true },
+        { id: "doc.save", enabled: true },
+        { id: "view.toggle_sidebar", enabled: true, checked: true },
+      ]));
+      expect(payload.request.params.items).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("SYS-IC-05: 全局右键兜底在存在非空只读文本选区时回调 onReadOnlySelectionContextMenu", () => {
+    const onSelection = vi.fn();
+    const stop = installGlobalContextMenuGuard({ isDev: false, onReadOnlySelectionContextMenu: onSelection });
+    const para = document.createElement("p");
+    para.textContent = "只读说明文字";
+    document.body.appendChild(para);
+    const selSpy = vi.spyOn(window, "getSelection");
+    try {
+      selSpy.mockReturnValue({ toString: () => "   " } as unknown as Selection);
+      const emptyEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 34 });
+      para.dispatchEvent(emptyEv);
+      expect(emptyEv.defaultPrevented).toBe(true);
+      expect(onSelection).not.toHaveBeenCalled();
+
+      selSpy.mockReturnValue({ toString: () => "只读说明" } as unknown as Selection);
+      const selEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 56, clientY: 78 });
+      para.dispatchEvent(selEv);
+      expect(selEv.defaultPrevented).toBe(true);
+      expect(onSelection).toHaveBeenCalledWith({ x: 56, y: 78, text: "只读说明" });
+    } finally {
+      selSpy.mockRestore();
+      stop();
+      para.remove();
     }
   });
 });

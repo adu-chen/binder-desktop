@@ -170,6 +170,15 @@ describe("FloatingAgentApp", () => {
     await waitFor(() => expect(mockWindowClose).toHaveBeenCalledTimes(1));
   });
 
+  it("SYS-IC-05: 监听 sys:menu-command 的 tab.close（⌘W）直接关闭当前独立悬浮窗", async () => {
+    render(<FloatingAgentApp />);
+    await waitFor(() => expect(listeners.has("sys:menu-command")).toBe(true));
+
+    const handler = listeners.get("sys:menu-command")!;
+    handler({ payload: { commandId: "tab.close" } });
+    await waitFor(() => expect(mockWindowClose).toHaveBeenCalledTimes(1));
+  });
+
   it("卸载时完整清理全部订阅与桥接句柄", async () => {
     const { unmount } = render(<FloatingAgentApp />);
     await waitFor(() => {

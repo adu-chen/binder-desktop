@@ -250,6 +250,7 @@ export function listCommands(): CommandDef[] {
  */
 export function resetCommandRegistryForTest(): void {
   commandStacks.clear();
+  pendingNativeMenuPatches.clear();
   if (nativeMenuSyncTimer) {
     clearTimeout(nativeMenuSyncTimer);
     nativeMenuSyncTimer = null;
@@ -760,12 +761,15 @@ export function installGlobalKeybindingDispatcher(
 
 export interface GlobalContextMenuGuardOptions {
   isDev?: boolean;
+  /** 非输入区存在只读文本选区且业务面未接管右键时触发，供壳层弹出单条「复制」轻量菜单。 */
+  onReadOnlySelectionContextMenu?: (detail: { x: number; y: number; text: string }) => void;
 }
 
 /**
  * 全局右键兜底守卫（P0-3）：
  * 冒泡阶段运行，若业务面未接管（!defaultPrevented），则屏蔽 WKWebView 原生 Reload/Inspect 菜单；
  * 仅对可编辑原生文本输入框（<input>/<textarea>）及开发态 Shift+右键 放行。
+ * 若存在非空只读文本选区且调用方提供了 onReadOnlySelectionContextMenu，则透传坐标与选区文本。
  * @GOV
  * codes:    BR-SYS-DATA-017-GUARD-SYS-SYS-UI-BRIDGE-123
  * type:     GUARD
@@ -787,6 +791,16 @@ export function installGlobalContextMenuGuard(
       return;
     }
     event.preventDefault();
+    if (options.onReadOnlySelectionContextMenu && typeof window.getSelection === "function") {
+      const selectedText = window.getSelection()?.toString() ?? "";
+      if (selectedText.trim().length > 0) {
+        options.onReadOnlySelectionContextMenu({
+          x: event.clientX,
+          y: event.clientY,
+          text: selectedText,
+        });
+      }
+    }
   };
 
   window.addEventListener("contextmenu", onContextMenu);
@@ -797,6 +811,7 @@ export function installGlobalContextMenuGuard(
 
 let nativeMenuSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let nativeMenuSyncSeq = 0;
+const pendingNativeMenuPatches = new Map<string, NativeMenuItemStatePatch>();
 
 /**
  * @GOV
@@ -824,6 +839,7 @@ export async function syncNativeMenuStateNow(items: readonly NativeMenuItemState
 }
 
 /**
+ * 合并窗口内多次原生菜单状态补丁（按 id 归并，避免 App 主题同步与 Workbench 启停同步互冲丢失）。
  * @GOV
  * codes:    BR-SYS-DATA-017-EFFECT-SYS-SYS-UI-BRIDGE-125
  * type:     EFFECT
@@ -832,11 +848,17 @@ export async function syncNativeMenuStateNow(items: readonly NativeMenuItemState
  * boundary: in=PatchGetterCallback | out=DebouncedNativeMenuSync | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-017
  */
 export function scheduleNativeMenuSync(getItems: () => readonly NativeMenuItemStatePatch[]): void {
+  for (const patch of getItems()) {
+    const prev = pendingNativeMenuPatches.get(patch.id);
+    pendingNativeMenuPatches.set(patch.id, prev ? { ...prev, ...patch } : { ...patch });
+  }
   if (nativeMenuSyncTimer) {
     clearTimeout(nativeMenuSyncTimer);
   }
   nativeMenuSyncTimer = setTimeout(() => {
     nativeMenuSyncTimer = null;
-    void syncNativeMenuStateNow(getItems());
+    const merged = Array.from(pendingNativeMenuPatches.values());
+    pendingNativeMenuPatches.clear();
+    void syncNativeMenuStateNow(merged);
   }, 60);
 }
