@@ -1497,6 +1497,54 @@ it("ED-HTML-1-1B：静态 HTML 默认进入 inspect 可编辑层，textNodeIndex
   }
 });
 
+it("DEF-R3-P1-02：切换工作区后同名 HTML 重建预览身份，不复用上一工作区 iframe", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearAllHtmlUdeSessions } = await import("../../htmlUde");
+  const { workspaceShell } = await import("../../store/workspaceShell");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "same-preview-id",
+    scriptStatus: "static",
+    inspectMode: "inspect",
+    trustState: "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/same-preview-id/self-contained.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const sourceA =
+    '<!doctype html><html><head><title>A</title></head><body><h1>WS-A OLD</h1></body></html>';
+  const sourceB =
+    '<!doctype html><html><head><title>B</title></head><body><h1>WS-B NEW</h1></body></html>';
+  workspaceShell._projectActive({ workspaceId: "ws-a", rootPath: "/tmp/ws-a" });
+  clearAllHtmlUdeSessions();
+  edStore.reset();
+  edStore.loadDoc("self-contained.html", sourceA, 1, null, "html_file", "text");
+  const view = render(<HtmlCanvasEditor path="self-contained.html" />);
+  try {
+    const firstFrame = await view.findByTitle("HTML 交互预览");
+    expect(String(open.mock.calls[0]?.[1] ?? "")).toContain("WS-A OLD");
+
+    act(() => {
+      workspaceShell._projectActive({ workspaceId: "ws-b", rootPath: "/tmp/ws-b" });
+      edStore.reset();
+      edStore.loadDoc("self-contained.html", sourceB, 1, null, "html_file", "text");
+    });
+
+    await waitFor(() => expect(open.mock.calls.length).toBeGreaterThan(1));
+    const lastPreview = String(open.mock.calls[open.mock.calls.length - 1]?.[1] ?? "");
+    expect(lastPreview).toContain("WS-B NEW");
+    expect(lastPreview).not.toContain("WS-A OLD");
+    const secondFrame = view.getByTitle("HTML 交互预览");
+    expect(secondFrame).not.toBe(firstFrame);
+  } finally {
+    view.unmount();
+    workspaceShell._projectActive(null);
+    clearAllHtmlUdeSessions();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
 it("DEF-R2-P1-03：canvas→split 不重建预览会话，并先 flush iframe 内联编辑", async () => {
   const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
   const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");

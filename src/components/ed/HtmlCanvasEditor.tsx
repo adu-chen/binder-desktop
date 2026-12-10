@@ -3,6 +3,7 @@ import {
   buildFrozenPrintHtml,
   buildStaticProbeReport,
   bumpHtmlPreviewEpoch,
+  computeHtmlContentHash,
   dispatchHtmlHotPatch,
   extractHtmlSlideSections,
   appendHtmlJournalEntry,
@@ -29,6 +30,7 @@ import {
   type HtmlThemePresetId,
 } from "../../htmlUde";
 import { HtmlUdeSplitPane } from "../../htmlUde/codePane";
+import { useWorkspaceShell } from "../../store/workspaceShell";
 import {
   buildUniqueReplaceSnippet,
   computeTextNodeHotPatches,
@@ -154,6 +156,13 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const deSnap = useDeStore();
   const edSession = edSnap.sessions[path] ?? null;
   const session = useHtmlUdeSessionSnapshot(path);
+  const workspaceShell = useWorkspaceShell();
+  const workspaceId = workspaceShell.activeWorkspace?.workspaceId ?? "no-workspace";
+  const workspaceRoot = workspaceShell.activeWorkspace?.rootPath ?? "";
+  const workspaceKey = `${workspaceId}|${workspaceRoot}`;
+  const absolutePath = workspaceRoot
+    ? `${workspaceRoot.replace(/[\\/]+$/, "")}/${path.replace(/^[\\/]+/, "")}`
+    : path;
 
   const [viewLayout, setViewLayout] = useState<HtmlViewLayout>("canvas");
   const viewLayoutRef = useRef<HtmlViewLayout>(viewLayout);
@@ -194,6 +203,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const probeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewDocRef = useRef<{ source: string; map: HtmlParseMap } | null>(null);
+  const previewBuiltIdentityRef = useRef("");
+  const previewBuildSequenceRef = useRef(0);
+  const lastWorkspaceKeyRef = useRef(workspaceKey);
   const pendingSourceJournalRef = useRef<{ base: string } | null>(null);
   const revealTokenRef = useRef(0);
   const removeSelectedRef = useRef<() => void>(() => {});
@@ -235,11 +247,15 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     (source?: string) => {
       const cur = getHtmlUdeSession(path);
       if (!cur) return;
-      previewDocRef.current = { source: source ?? cur.source, map: cur.parseMap };
+      const builtSource = source ?? cur.source;
+      previewDocRef.current = { source: builtSource, map: cur.parseMap };
+      previewBuildSequenceRef.current += 1;
+      // DEF-R3-P1-02：预览缓存身份 = 工作区 + 绝对路径 + 内容指纹 + 重建序号，杜绝跨工作区同名文件复用。
+      previewBuiltIdentityRef.current = `${workspaceId}|${absolutePath}|${computeHtmlContentHash(builtSource)}|${previewBuildSequenceRef.current}`;
       bumpHtmlPreviewEpoch(path);
       setPreviewGeneration((value) => value + 1);
     },
-    [path],
+    [path, workspaceId, absolutePath],
   );
 
   const resyncPreviewBaseline = useCallback(() => {
@@ -288,6 +304,19 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     const timer = setTimeout(() => runFrozenPrintRef.current(), 500);
     return () => clearTimeout(timer);
   }, [frozenPrintHtml]);
+
+  // DEF-R3-P1-02：工作区切换时丢弃上一工作区的静态预览身份/iframe，等待新工作区会话重新装载。
+  useEffect(() => {
+    if (lastWorkspaceKeyRef.current === workspaceKey) return;
+    lastWorkspaceKeyRef.current = workspaceKey;
+    previewDocRef.current = null;
+    previewBuiltIdentityRef.current = "";
+    lastHydratedPathRef.current = null;
+    setPreview(null);
+    setSaveStatus(null);
+    setInspectorError(null);
+    setPreviewGeneration((value) => value + 1);
+  }, [workspaceKey]);
 
   // 1. 若 edStore 尚未载入当前 HTML 会话，主动拉起 openDocument(path)
   useEffect(() => {
@@ -1744,7 +1773,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
                     <p role="status">当前平台仅支持静态 HTML 预览。</p>
                   )}
                   <iframe
-                    key={preview.id}
+                    key={`${preview.id}:${previewBuiltIdentityRef.current}`}
                     ref={iframeRef}
                     className="ed-html-stage-iframe"
                     style={{ height: `${iframeHeight}px` }}

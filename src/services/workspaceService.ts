@@ -11,6 +11,7 @@ import { fetchDocs } from "./wsService";
 import { clearAllDocxV2Sessions } from "../docxEngine/v2SessionStore";
 import { clearAllPptxV2Sessions } from "../pptxEngine/v2SessionStore";
 import { clearAllXlsxV2Sessions } from "../xlsxEngine/v2SessionStore";
+import { clearAllHtmlUdeSessions } from "../htmlUde";
 import { hydrateAgentHistory, resetAgServiceState } from "./agService";
 import { deleteSessionSnapshot, persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
 import { findExternalAdapterForPath } from "./edSessionAdapter";
@@ -23,6 +24,8 @@ function resetDownstreamStores() {
   clearAllDocxV2Sessions();
   clearAllPptxV2Sessions();
   clearAllXlsxV2Sessions();
+  // DEF-R3-P1-02：HTML 静态预览/会话缓存按 relPath 存放，跨工作区同名文件会串脏，切换时必须清空。
+  clearAllHtmlUdeSessions();
   resetAgServiceState();
   assistStore.close();
   wsStore.reset();
