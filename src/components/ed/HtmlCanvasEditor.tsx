@@ -158,6 +158,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const [viewLayout, setViewLayout] = useState<HtmlViewLayout>("canvas");
   const viewLayoutRef = useRef<HtmlViewLayout>(viewLayout);
   viewLayoutRef.current = viewLayout;
+  // DEF-R2-P1-03：canvas <-> split 共用同一 iframe，只有进出纯源码才挂载/卸载预览会话。
+  const previewMounted = viewLayout !== "source";
   const [previewGeneration, setPreviewGeneration] = useState(0);
   const [preview, setPreview] = useState<HtmlPreviewSession | { error: string } | null>(null);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -195,6 +197,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const pendingSourceJournalRef = useRef<{ base: string } | null>(null);
   const revealTokenRef = useRef(0);
   const removeSelectedRef = useRef<() => void>(() => {});
+  const flushWaitersRef = useRef(new Map<string, () => void>());
+  const flushSequenceRef = useRef(0);
+  const probeReadyRef = useRef(false);
 
   // ED-HTML-1-1B：编辑器探针哈希只从编译期常量计算，交给后端进入 inspect 层（文档脚本仍阻断）。
   useEffect(() => {
@@ -397,9 +402,46 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     [path, commitSource],
   );
 
-  // 5. 单真值保存（直读 HtmlUdeSession.source → 出站守卫 → saveDocument，彻底消除 TipTap 覆盖 bug）
+  /**
+   * DEF-R2-P1-03：切视图/⌘S 前显式 flush iframe 内活跃内联编辑。
+   * 探针先提交 `binder-html:commit_text` 再回 `flush_ack`，同源 postMessage 保序，收到 ack 即代表真值已落会话。
+   */
+  const flushInlineEdit = useCallback(async (timeoutMs = 220): Promise<boolean> => {
+    const frame = iframeRef.current;
+    if (!frame?.contentWindow || !probeReadyRef.current) return true;
+    flushSequenceRef.current += 1;
+    const requestId = `flush-${Date.now().toString(36)}-${flushSequenceRef.current}`;
+    if (!dispatchHtmlHotPatch(path, { kind: "flush_inline_edit", requestId })) return true;
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        flushWaitersRef.current.delete(requestId);
+        resolve(false);
+      }, Math.max(80, timeoutMs));
+      flushWaitersRef.current.set(requestId, () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+  }, [path]);
+
+  const handleSetViewLayout = useCallback(
+    (next: HtmlViewLayout) => {
+      if (next === viewLayoutRef.current) return;
+      if (viewLayoutRef.current === "source" || !probeReadyRef.current) {
+        // 探针未就绪时不存在活跃内联编辑，直接切换，保持交互即时性。
+        setViewLayout(next);
+        return;
+      }
+      void flushInlineEdit().finally(() => setViewLayout(next));
+    },
+    [flushInlineEdit],
+  );
+
+  // 5. 单真值保存（先 flush 内联编辑，再直读 HtmlUdeSession.source → 出站守卫 → saveDocument）
   const handleSave = useCallback(
     async (override = false) => {
+      // DEF-R2-P1-03：⌘S 前先提交 iframe 内未失焦的内联编辑。
+      await flushInlineEdit();
       const curSource =
         getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "";
       try {
@@ -419,7 +461,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         return { ok: false as const, message: msg };
       }
     },
-    [path],
+    [path, flushInlineEdit],
   );
 
   // 注册全局活动保存处理器（支持 TitleBar 保存按钮与 WorkspaceSaveAll）
@@ -570,7 +612,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       setPreview(null);
       return;
     }
-    if (viewLayout === "source") return;
+    if (!previewMounted) return;
     const doc = previewDocRef.current;
     if (!doc || !doc.source) {
       // DIFF-P1-09：新建空 HTML 文档拒绝回滚回空串时清空旧预览 iframe，避免残留已拒绝内容
@@ -584,6 +626,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       includeScript: true,
       probeVersion: sessionNow?.previewEpoch ?? 1,
     });
+    probeReadyRef.current = false;
     let disposed = false;
     let sessionId: string | undefined;
     const release = (id: string) => {
@@ -611,7 +654,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       disposed = true;
       if (sessionId) release(sessionId);
     };
-  }, [path, probeHash, previewGeneration, viewLayout]);
+  }, [path, probeHash, previewGeneration, previewMounted]);
 
   // 从源码/纯源码切回画布时，若预览基线落后于真值，用最新真值重建一次（不回退内容）。
   useEffect(() => {
@@ -640,7 +683,17 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       const msg = parseProbeMessage(event.data, previewEpochRef.current);
       if (!msg) return;
       if (msg.type === "binder-html:ready") {
+        probeReadyRef.current = true;
         requestProbe();
+        return;
+      }
+      if (msg.type === "binder-html:flush_ack") {
+        const requestId = msg.requestId;
+        const waiter = requestId ? flushWaitersRef.current.get(requestId) : undefined;
+        if (requestId && waiter) {
+          flushWaitersRef.current.delete(requestId);
+          waiter();
+        }
         return;
       }
       if (msg.type === "binder-html:select") {
@@ -1560,7 +1613,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
           patchHtmlUdeViewState(path, { canvasWidth: width });
           dispatchHtmlHotPatch(path, { kind: "set_canvas_width", width });
         }}
-        onSetViewLayout={setViewLayout}
+        onSetViewLayout={handleSetViewLayout}
         onToggleVaultFold={(enabled) => patchHtmlUdeViewState(path, { vaultFoldEnabled: enabled })}
         onInsertComponent={handleInsertComponent}
         onApplyTheme={handleApplyTheme}

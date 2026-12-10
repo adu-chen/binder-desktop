@@ -89,6 +89,7 @@ export type HtmlHotPatchCommand =
   | { kind: "set_canvas_width"; width: HtmlCanvasWidthPreset }
   | { kind: "select_sid"; sid: number | null }
   | { kind: "run_probe"; requestId?: string }
+  | { kind: "flush_inline_edit"; requestId?: string }
   | { kind: "capture_frozen_snapshot" };
 
 export type HtmlProbeIncomingMessage =
@@ -103,6 +104,7 @@ export type HtmlProbeIncomingMessage =
       textNodeIndex?: number;
     }
   | { type: "binder-html:context_menu"; v: number; sid: number; x: number; y: number }
+  | { type: "binder-html:flush_ack"; v: number; requestId?: string }
   | { type: "binder-html:resize"; v: number; height: number }
   | { type: "binder-html:probe_report"; v: number; report: HtmlProbeReportV2; requestId?: string }
   | { type: "binder-html:frozen_snapshot"; v: number; html: string };

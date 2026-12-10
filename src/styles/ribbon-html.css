@@ -23,9 +23,25 @@
   border-left: 1px solid var(--border-subtle, rgba(43, 48, 43, 0.14));
   background: var(--bg-surface, #FFFDF8);
   min-height: 0;
+  /* DEF-R2-P2-03：分屏面板自身可收缩，避免顶部标题栏被父级裁切 */
+  height: 100%;
+  overflow: hidden;
+}
+
+/* DEF-R2-P2-03：HTML 宿主内 Ribbon 托盘改为纵向布局流成员（全局 .ed-rb-ribbon 为 absolute 浮层），
+   否则展开「元素格式 / 安全」时托盘会压住分屏源码顶栏。 */
+.ed-html-canvas-host > .ed-toolbar.ed-rb > .ed-rb-ribbon {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
 }
 
 .ed-html-split-head {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 1;
+  background: var(--bg-surface, #FFFDF8);
   display: flex;
   align-items: center;
   justify-content: space-between;

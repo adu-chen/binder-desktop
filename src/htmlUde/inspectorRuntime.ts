@@ -38,6 +38,7 @@ const ALLOWED_PROBE_TYPES = new Set([
   "binder-html:select",
   "binder-html:commit_text",
   "binder-html:context_menu",
+  "binder-html:flush_ack",
   "binder-html:resize",
   "binder-html:probe_report",
   "binder-html:frozen_snapshot",
@@ -357,6 +358,9 @@ window.addEventListener("message",function(e){
           window.dispatchEvent(new CustomEvent("binder:data-updated",{detail:{islandId:p.islandId,data:next}}));
         }catch(_){}
       }
+    }else if(p.kind==="flush_inline_edit"){
+      if(editingSpan)endEditing(true);
+      post({type:"binder-html:flush_ack",v:V,requestId:p.requestId});
     }else if(p.kind==="run_probe"){
       post({type:"binder-html:probe_report",v:V,requestId:p.requestId,report:collectReport()});
     }else if(p.kind==="capture_frozen_snapshot"){
@@ -613,6 +617,12 @@ export function parseProbeMessage(
         ...(textNodeIndex === undefined ? {} : { textNodeIndex }),
       };
     }
+    case "binder-html:flush_ack":
+      return {
+        type: "binder-html:flush_ack",
+        v: obj.v,
+        ...(typeof obj.requestId === "string" ? { requestId: obj.requestId } : {}),
+      };
     case "binder-html:resize":
       if (typeof obj.height !== "number" || !Number.isFinite(obj.height) || obj.height <= 0) return null;
       return {

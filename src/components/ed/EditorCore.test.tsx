@@ -1497,6 +1497,90 @@ it("ED-HTML-1-1B：静态 HTML 默认进入 inspect 可编辑层，textNodeIndex
   }
 });
 
+it("DEF-R2-P1-03：canvas→split 不重建预览会话，并先 flush iframe 内联编辑", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "split-preview",
+    scriptStatus: "static",
+    inspectMode: "inspect",
+    trustState: "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/split-preview/split.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const source =
+    '<!doctype html><html><head><title>split</title></head><body><h1 id="h">原标题</h1></body></html>';
+  clearHtmlUdeSession("split.html");
+  edStore.reset();
+  edStore.loadDoc("split.html", source, 1, null, "html_file", "text");
+  const view = render(<HtmlCanvasEditor path="split.html" />);
+  try {
+    const frame = (await view.findByTitle("HTML 交互预览")) as HTMLIFrameElement;
+    const sess = getHtmlUdeSession("split.html")!;
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { type: "binder-html:ready", v: sess.previewEpoch } }),
+      ),
+    );
+    // 模拟画布内联直编提交（未被失焦强制触发，等待切视图 flush 保序）
+    const heading = sess.parseMap.elements.find((el) => el.idAttr === "h")!;
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:commit_text",
+            v: sess.previewEpoch,
+            sid: heading.sid,
+            textNodeIndex: 0,
+            text: "[R2-HTML] 切换后保留",
+          },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(getHtmlUdeSession("split.html")!.source).toContain("[R2-HTML] 切换后保留"),
+    );
+    const postSpy = vi.spyOn(frame.contentWindow!, "postMessage");
+    const openCallsBefore = open.mock.calls.length;
+
+    fireEvent.click(view.getByRole("button", { name: "分屏源码" }));
+    await waitFor(() => {
+      const flush = postSpy.mock.calls
+        .map((call) => call[0] as { patch?: { kind?: string; requestId?: string } })
+        .find((message) => message?.patch?.kind === "flush_inline_edit");
+      expect(flush).toBeTruthy();
+    });
+    const flushMessage = postSpy.mock.calls
+      .map((call) => call[0] as { patch?: { kind?: string; requestId?: string } })
+      .find((message) => message?.patch?.kind === "flush_inline_edit");
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:flush_ack",
+            v: sess.previewEpoch,
+            requestId: flushMessage?.patch?.requestId,
+          },
+        }),
+      ),
+    );
+    await waitFor(() => expect(view.getByLabelText("HTML 分屏源码与结构定位")).toBeTruthy());
+    expect(open.mock.calls.length).toBe(openCallsBefore);
+    expect(view.getByTitle("HTML 交互预览")).toBe(frame);
+    // 画布与 CodeMirror 6 同步保留新文本，预览会话未被重建
+    expect(getHtmlUdeSession("split.html")!.source).toContain("[R2-HTML] 切换后保留");
+    expect(String(view.container.querySelector(".cm-content")?.textContent ?? "")).toContain(
+      "[R2-HTML] 切换后保留",
+    );
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
 it("ED-HTML-2-1：热补丁同步推进预览基线，热补丁后切换视图重建使用最新真值", async () => {
   const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
   const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
