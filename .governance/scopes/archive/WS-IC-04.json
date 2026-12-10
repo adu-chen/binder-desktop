@@ -5,7 +5,7 @@
   "task_id": "WS-IC-04",
   "task_type": "CODE_CHANGE",
   "owner_module": "WS",
-  "status": "IN_PROGRESS",
+  "status": "COMPLETED",
   "governance_phase": "IMPLEMENTATION",
   "created_at": "2026-12-10",
   "confirmation": "YES",
@@ -41,5 +41,6 @@
   "unresolved_items": [
     "本单未新增全局快捷键：CommandRegistry 的全局分发器没有文件树目标路径上下文，新增 F2/Delete 等键位会越出本单范围；菜单 shortcut 列仍由 formatShortcut 从 CommandDef.shortcut 派生，后续登记快捷键即自动显示。",
     "收尾：本 Scope 改动提交后移入 .governance/scopes/archive/ 并复位 active_scope 指针；当前工作树同时存在 ED-IC-03 / SYS-IC-03 并行改动，本单不代签。"
-  ]
+  ],
+  "_archived_at": "2026-12-10T11:37:15.000Z"
 }
