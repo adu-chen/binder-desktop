@@ -187,7 +187,8 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
     setError(null);
   }, [open, initialSpec]);
 
-  const preview = useMemo(() => {
+  const preview = useMemo<{ svg?: string; error?: string }>(() => {
+    if (!open) return {};
     try {
       const svg = buildSvgFromFunctionPlotSpec({
         expressions,
@@ -206,7 +207,7 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : String(cause) };
     }
-  }, [expressions, xMin, xMax, yMin, yMax, strokeColor, strokeWidth, showGrid, showLegend, equalAspect, title]);
+  }, [open, expressions, xMin, xMax, yMin, yMax, strokeColor, strokeWidth, showGrid, showLegend, equalAspect, title]);
 
   if (!open) return null;
 

@@ -2284,9 +2284,25 @@ describe("DOCX2-DEEP-FIX-01: P0 零数据丢失守卫 / 函数图像样式与二
   });
 
   it("VULN-P0-02: 函数图像支持颜色/线条粗细/网格线/标题样式及二次编辑模式", async () => {
-    const { buildFunctionPlotSvg } = await import("../../services/edFunctionPlot");
+    const plotModule = await import("../../services/edFunctionPlot");
     const { FunctionPlotDialog } = await import("./FunctionPlotDialog");
 
+    // CSP 回归：关闭态不得提前执行函数图像编译器（两个实例会各产生一条 eval 拦截）。
+    const buildSpy = vi.spyOn(plotModule, "buildFunctionPlotSvg");
+    const openProbe = render(
+      <FunctionPlotDialog open onClose={vi.fn()} onInsert={vi.fn()} />,
+    );
+    expect(buildSpy).toHaveBeenCalled();
+    openProbe.unmount();
+    buildSpy.mockClear();
+    const closed = render(
+      <FunctionPlotDialog open={false} onClose={vi.fn()} onInsert={vi.fn()} />,
+    );
+    expect(buildSpy).not.toHaveBeenCalled();
+    closed.unmount();
+    buildSpy.mockRestore();
+
+    const { buildFunctionPlotSvg } = plotModule;
     const svg = buildFunctionPlotSvg({
       expressions: ["sin(x) * 3"],
       xMin: -6,

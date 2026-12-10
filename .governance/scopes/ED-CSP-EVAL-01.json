@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "ED-CSP-EVAL-01",
+  "scope_id": "ED-CSP-EVAL-01",
+  "task_id": "ED-CSP-EVAL-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类确认认领 FINDING-CSP-EVAL-01：ED 负责 FunctionPlotDialog 关闭态提前执行与 edFunctionPlot 的 new Function 移除，不放宽 CSP。",
+  "scope_reason": "根因已定位为两个 FunctionPlotDialog 实例在关闭态 useMemo 内调用 buildSvgFromFunctionPlotSpec -> edFunctionPlot.compile -> new Function；同时函数图像本身在严格 CSP 下不可用。修复关闭态惰性计算并替换为 CSP-safe 递归下降表达式求值。",
+  "issue_trace": ".governance/issues/ED-CSP-EVAL-01.md",
+  "allowed_files": [
+    "src/components/ed/FunctionPlotDialog.tsx",
+    "src/services/edFunctionPlot.ts",
+    "src/services/edProjection.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/issues/ED-CSP-EVAL-01.md",
+    ".governance/scopes/ED-CSP-EVAL-01.json"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/components/ui/**",
+    "src/shell/**",
+    "src-tauri/**",
+    "src/components/ag/**",
+    "src/components/ws/**",
+    "src/components/de/**",
+    "src/components/prv/**",
+    "tests/e2e/**",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 macOS E2E check_format_csp.mjs 已重建 E2E .app 并验证：9 类格式 failures=0、CSP/errors/rejections 全 0。",
+    "未新增测试文件/用例，断言并入既有 edProjection/EditorControls 用例，ED 基线不变。",
+    "governance:audit 当前仅被并行 GW-GATE-BAN-REASON-01 在飞文件阻断；本单文件无 audit finding。"
+  ]
+}

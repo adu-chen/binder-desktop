@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
@@ -55,12 +55,29 @@ describe("分节归属补全", () => {
 
 describe("函数图像生成（SVG）", () => {
   it("生成坐标轴、刻度与曲线", () => {
-    const svg = buildFunctionPlotSvg({ expressions: ["x^2 - 4"], xMin: -6, xMax: 6, yMin: -6, yMax: 8 });
-    const stats = plotStats(svg);
+    const originalFunction = globalThis.Function;
+    const functionSpy = vi.fn((...args: unknown[]) =>
+      originalFunction(...(args as ConstructorParameters<FunctionConstructor>)));
+    vi.stubGlobal("Function", functionSpy);
+    let svg: string;
+    try {
+      svg = buildFunctionPlotSvg({ expressions: ["x^2 - 4"], xMin: -6, xMax: 6, yMin: -6, yMax: 8 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const stats = plotStats(svg!);
     expect(stats.paths).toBe(1);
     expect(stats.hasAxes).toBe(true);
-    expect(svg).toContain("<svg");
-    expect(svg).not.toContain("NaN");
+    expect(svg!).toContain("<svg");
+    expect(svg!).not.toContain("NaN");
+    // CSP 回归：函数图像编译不得依赖 Function/eval 构造。
+    expect(functionSpy).not.toHaveBeenCalled();
+
+    // 兼容旧输入：隐式乘法、负号优先级、负指数、白名单函数。
+    for (const expression of ["2x", "2(x+1)", "-x^2", "x^-2", "min(x, 1)", "pow(x, 2)", "abs(x)", "x**2"]) {
+      const matrixSvg = buildFunctionPlotSvg({ expressions: [expression], xMin: -2, xMax: 2 });
+      expect(matrixSvg, expression).not.toContain("NaN");
+    }
   });
 
   it("多函数与不含 0 的区间也能渲染", () => {

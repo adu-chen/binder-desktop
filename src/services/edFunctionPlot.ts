@@ -30,26 +30,215 @@ export interface FunctionPlotOptions {
   title?: string;
 }
 
-const ALLOWED = /^[0-9xX+\-*/^().,\s a-z]*$/i;
+type MathNode = (x: number) => number;
 
-/** 把表达式编译为 f(x)。仅允许数学字符与常量/函数名，拒绝其它语法。 */
+interface ExpressionToken {
+  kind: "number" | "identifier" | "operator" | "lparen" | "rparen" | "comma";
+  text: string;
+}
+
+const MATH_FUNCTIONS: Record<string, (...args: number[]) => number> = {
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
+  sqrt: Math.sqrt,
+  abs: Math.abs,
+  exp: Math.exp,
+  log: Math.log,
+  log10: Math.log10,
+  log2: Math.log2,
+  pow: Math.pow,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+  sign: Math.sign,
+  min: Math.min,
+  max: Math.max,
+};
+
+const MULTI_ARG_FUNCTIONS = new Set(["pow", "min", "max"]);
+
+/** CSP 安全的表达式分词；不构造函数、不执行任意代码。 */
+function tokenizeExpression(expression: string): ExpressionToken[] {
+  const tokens: ExpressionToken[] = [];
+  let cursor = 0;
+  while (cursor < expression.length) {
+    const rest = expression.slice(cursor);
+    const char = expression[cursor]!;
+    if (/\s/.test(char)) {
+      cursor += 1;
+      continue;
+    }
+    if (/[0-9.]/.test(char)) {
+      const match = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest);
+      if (!match) throw new Error(`表达式包含非法字符：${expression}`);
+      tokens.push({ kind: "number", text: match[0] });
+      cursor += match[0].length;
+      continue;
+    }
+    if (/[A-Za-z]/.test(char)) {
+      const match = /^[A-Za-z][A-Za-z0-9]*/.exec(rest);
+      if (!match) throw new Error(`表达式包含非法字符：${expression}`);
+      tokens.push({ kind: "identifier", text: match[0] });
+      cursor += match[0].length;
+      continue;
+    }
+    if (char === "*" && expression[cursor + 1] === "*") {
+      tokens.push({ kind: "operator", text: "^" });
+      cursor += 2;
+      continue;
+    }
+    if ("+-*/^".includes(char)) {
+      tokens.push({ kind: "operator", text: char });
+      cursor += 1;
+      continue;
+    }
+    if (char === "(") {
+      tokens.push({ kind: "lparen", text: char });
+      cursor += 1;
+      continue;
+    }
+    if (char === ")") {
+      tokens.push({ kind: "rparen", text: char });
+      cursor += 1;
+      continue;
+    }
+    if (char === ",") {
+      tokens.push({ kind: "comma", text: char });
+      cursor += 1;
+      continue;
+    }
+    throw new Error(`表达式包含非法字符：${expression}`);
+  }
+  return tokens;
+}
+
+/** 把表达式编译为 f(x)。仅接受数学字符/常量/函数名，CSP 下不使用 eval/Function。 */
 function compile(expression: string): (x: number) => number {
   const trimmed = expression.trim();
   if (!trimmed) throw new Error("表达式为空");
-  const normalized = trimmed.replace(/\^/g, "**").replace(/([0-9])(?=[a-zA-Z(])/g, "$1*");
-  if (!ALLOWED.test(trimmed)) throw new Error(`表达式包含非法字符：${expression}`);
-  if (/\b(window|document|globalThis|Function|eval|fetch|import)\b/.test(normalized)) {
-    throw new Error(`表达式包含不允许的标识符：${expression}`);
-  }
-  const body = `"use strict"; const {sin,cos,tan,asin,acos,atan,sqrt,abs,exp,log,log10,log2,pow,PI,E,floor,ceil,round,sign,min,max}=Math; return (${normalized});`;
-  let fn: (x: number) => number;
-  try {
-    fn = new Function("x", body) as (x: number) => number;
-  } catch {
-    throw new Error(`表达式无法解析：${expression}`);
-  }
+  const tokens = tokenizeExpression(trimmed);
+  if (tokens.length === 0) throw new Error("表达式为空");
+
+  let cursor = 0;
+  const peek = (): ExpressionToken | undefined => tokens[cursor];
+  const take = (): ExpressionToken | undefined => tokens[cursor++];
+  const syntaxError = (): never => { throw new Error(`表达式无法解析：${expression}`); };
+
+  const parseExpression = (): MathNode => parseAdditive();
+
+  const parsePrimary = (): MathNode => {
+    const token = take();
+    if (!token) return syntaxError();
+    if (token.kind === "number") {
+      const value = Number(token.text);
+      if (!Number.isFinite(value)) return syntaxError();
+      return () => value;
+    }
+    if (token.kind === "identifier") {
+      if (peek()?.kind === "lparen") {
+        const fn = MATH_FUNCTIONS[token.text];
+        if (!fn) throw new Error(`表达式包含不支持的函数：${token.text}`);
+        take();
+        const args: MathNode[] = [];
+        if (peek()?.kind !== "rparen") {
+          args.push(parseExpression());
+          while (peek()?.kind === "comma") {
+            take();
+            args.push(parseExpression());
+          }
+        }
+        if (take()?.kind !== "rparen") return syntaxError();
+        if (MULTI_ARG_FUNCTIONS.has(token.text)) {
+          if (token.text === "pow" ? args.length !== 2 : args.length < 1) return syntaxError();
+        } else if (args.length !== 1) {
+          return syntaxError();
+        }
+        return (x) => fn(...args.map((arg) => arg(x)));
+      }
+      if (token.text === "x") return (x) => x;
+      if (token.text === "PI") return () => Math.PI;
+      if (token.text === "E") return () => Math.E;
+      throw new Error(`表达式包含不支持的标识符：${token.text}`);
+    }
+    if (token.kind === "lparen") {
+      const node = parseExpression();
+      if (take()?.kind !== "rparen") return syntaxError();
+      return node;
+    }
+    return syntaxError();
+  };
+
+  const parsePower = (): MathNode => {
+    const base = parsePrimary();
+    if (peek()?.kind === "operator" && peek()?.text === "^") {
+      take();
+      const exponent = parseUnary();
+      return (x) => Math.pow(base(x), exponent(x));
+    }
+    return base;
+  };
+
+  const parseUnary = (): MathNode => {
+    const token = peek();
+    if (token?.kind === "operator" && (token.text === "+" || token.text === "-")) {
+      take();
+      const node = parseUnary();
+      return token.text === "-" ? (x) => -node(x) : node;
+    }
+    return parsePower();
+  };
+
+  const startsPrimary = (token: ExpressionToken | undefined): boolean =>
+    token?.kind === "number" || token?.kind === "identifier" || token?.kind === "lparen";
+
+  const parseMultiplicative = (): MathNode => {
+    let left = parseUnary();
+    for (;;) {
+      const token = peek();
+      if (token?.kind === "operator" && (token.text === "*" || token.text === "/")) {
+        take();
+        const right = parseUnary();
+        const previous = left;
+        left = token.text === "*"
+          ? (x) => previous(x) * right(x)
+          : (x) => previous(x) / right(x);
+        continue;
+      }
+      // 兼容旧输入 2x / 2(x+1) 的隐式乘法。
+      if (startsPrimary(token)) {
+        const right = parseUnary();
+        const previous = left;
+        left = (x) => previous(x) * right(x);
+        continue;
+      }
+      break;
+    }
+    return left;
+  };
+
+  const parseAdditive = (): MathNode => {
+    let left = parseMultiplicative();
+    for (;;) {
+      const token = peek();
+      if (token?.kind !== "operator" || (token.text !== "+" && token.text !== "-")) break;
+      take();
+      const right = parseMultiplicative();
+      const previous = left;
+      left = token.text === "+"
+        ? (x) => previous(x) + right(x)
+        : (x) => previous(x) - right(x);
+    }
+    return left;
+  };
+
+  const root = parseExpression();
+  if (cursor !== tokens.length) return syntaxError();
   return (x: number) => {
-    const value = fn(x);
+    const value = root(x);
     return typeof value === "number" ? value : Number.NaN;
   };
 }
