@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "WS-IC-04",
+  "scope_id": "WS-IC-04",
+  "task_id": "WS-IC-04",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "WS",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类任务单 WS-IC-04：文件树空白区与目录右键菜单补全，接入 CommandRegistry / SurfaceContextMenu；明确禁止改 commandRegistry、ed、src/shell、src-tauri，并要求先登记本 Scope。",
+  "scope_reason": "把 FileTree 三面（fileTree.empty / fileTree.folder / fileTree.file）右键菜单从组件内联定义迁移到 CommandDef.contextMenus + SurfaceContextMenu；补空白区新建/刷新与目录新建/重命名/展开折叠，动作全部复用既有 wsService/edService/store 能力，不新增后端命令。",
+  "issue_trace": ".governance/issues/WS-IC-04.md",
+  "allowed_files": [
+    ".governance/scopes/WS-IC-04.json",
+    ".governance/active_scope.json",
+    ".governance/issues/WS-IC-04.md",
+    "src/components/ws/FileTree.tsx",
+    "src/components/ws/FileTreeNode.tsx",
+    "src/components/ws/WorkspaceUI.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/components/ui/**",
+    "src/components/ed/**",
+    "src/components/shell/**",
+    "src/shell/**",
+    "src-tauri/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/test-governance.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本单未新增全局快捷键：CommandRegistry 的全局分发器没有文件树目标路径上下文，新增 F2/Delete 等键位会越出本单范围；菜单 shortcut 列仍由 formatShortcut 从 CommandDef.shortcut 派生，后续登记快捷键即自动显示。",
+    "收尾：本 Scope 改动提交后移入 .governance/scopes/archive/ 并复位 active_scope 指针；当前工作树同时存在 ED-IC-03 / SYS-IC-03 并行改动，本单不代签。"
+  ]
+}

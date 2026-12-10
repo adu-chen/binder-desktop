@@ -410,7 +410,16 @@ describe("FileTreeNode 状态与只读预览模式标记", () => {
 });
 
 describe("FileTreeNode 右键（CTX-MENU-01）", () => {
-  function renderCtx(node: TreeNode, onContextMenu: (path: string, x: number, y: number, kind: "dir" | "file") => void) {
+  function renderCtx(
+    node: TreeNode,
+    onContextMenu: (
+      path: string,
+      x: number,
+      y: number,
+      kind: "dir" | "file",
+      meta?: { expanded?: boolean; previewable?: boolean },
+    ) => void,
+  ) {
     return render(
       <FileTreeNode
         node={node}
@@ -422,18 +431,18 @@ describe("FileTreeNode 右键（CTX-MENU-01）", () => {
     );
   }
 
-  it("文件节点右键回调携带 kind=file", () => {
+  it("文件节点右键回调携带 kind=file 与只读预览标记", () => {
     const onContextMenu = vi.fn();
     const { container } = renderCtx(fileNode(), onContextMenu);
     fireEvent.contextMenu(container.querySelector(".ftn-file") as HTMLElement, { clientX: 11, clientY: 22 });
-    expect(onContextMenu).toHaveBeenCalledWith("a.md", 11, 22, "file");
+    expect(onContextMenu).toHaveBeenCalledWith("a.md", 11, 22, "file", { previewable: false });
   });
 
-  it("目录节点右键回调携带 kind=dir", () => {
+  it("目录节点右键回调携带 kind=dir 与展开态", () => {
     const onContextMenu = vi.fn();
     const { container } = renderCtx({ name: "notes", path: "notes", kind: "dir", children: [] }, onContextMenu);
     fireEvent.contextMenu(container.querySelector(".ftn-dir-row") as HTMLElement, { clientX: 33, clientY: 44 });
-    expect(onContextMenu).toHaveBeenCalledWith("notes", 33, 44, "dir");
+    expect(onContextMenu).toHaveBeenCalledWith("notes", 33, 44, "dir", { expanded: true });
   });
 });
 }
@@ -520,9 +529,15 @@ const mockedCreateFolder = vi.mocked(createFolder);
 const mockedDeleteFolder = vi.mocked(deleteFolder);
 const mockedOpenDocument = vi.mocked(openDocument);
 
-/** ContextMenu 菜单项用 onMouseDown 触发选择（ContextMenu.tsx），fireEvent.mouseDown 模拟。 */
+/** ContextMenu 菜单项用 onMouseDown 触发选择（ui/ContextMenu.tsx）；shell 兼容壳与 SurfaceContextMenu 类名并存。 */
+function menuItemLabel(item: Element): string {
+  return (item.querySelector(".ui-menu__label")?.textContent ?? item.textContent ?? "").trim();
+}
+
 function clickMenuItem(container: HTMLElement, label: string) {
-  const item = [...container.querySelectorAll(".ctx-menu-item")].find((b) => b.textContent === label);
+  const item = [...container.querySelectorAll(".ctx-menu-item, .ui-menu__item")].find(
+    (b) => menuItemLabel(b) === label,
+  );
   if (!item) throw new Error(`菜单项不存在: ${label}`);
   fireEvent.mouseDown(item);
 }
@@ -704,6 +719,63 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     expect(vi.mocked(discardDocumentSession)).toHaveBeenCalledWith("broken.draft.docx");
     expect(vi.mocked(deleteDoc)).toHaveBeenCalledWith("broken.draft.docx");
     edStore.reset();
+  });
+});
+
+// covers: BR-WS-DATA-001
+describe("FileTree 三面右键菜单（WS-IC-04）", () => {
+  const menuLabels = (container: HTMLElement) =>
+    [...container.querySelectorAll(".ui-menu__item")].map(menuItemLabel);
+
+  it("空白区右键汇聚 fileTree.empty：新建文件/新建文件夹/刷新，刷新复用 loadDocs", () => {
+    const mockedLoadDocs = vi.mocked(loadDocs);
+    const { container } = renderFileTree([dir("notes"), doc("a.md")]);
+    fireEvent.contextMenu(container.querySelector(".ftn-body")!, { clientX: 12, clientY: 34 });
+    expect(menuLabels(container)).toEqual(["新建文件", "新建文件夹", "刷新文件树"]);
+    mockedLoadDocs.mockClear();
+    clickMenuItem(container, "刷新文件树");
+    expect(mockedLoadDocs).toHaveBeenCalledTimes(1);
+  });
+
+  it("目录节点右键补齐新建/重命名/折叠/删除，新建文件夹落在该目录", () => {
+    const { container } = renderFileTree([dir("notes"), doc("notes/b.md")]);
+    fireEvent.contextMenu(container.querySelector(".ftn-dir-row")!, { clientX: 5, clientY: 6 });
+    expect(menuLabels(container)).toEqual(["新建文件", "新建文件夹", "重命名", "折叠", "删除"]);
+    clickMenuItem(container, "新建文件夹");
+    const input = container.querySelector(".ftn-input") as HTMLInputElement;
+    expect(input.value).toBe("notes/");
+    fireEvent.change(input, { target: { value: "notes/子目录" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(mockedCreateFolder).toHaveBeenCalledWith("notes/子目录");
+    expect(mockedCreateDoc).not.toHaveBeenCalled();
+  });
+
+  it("目录节点右键折叠/展开切换子树可见性", () => {
+    const { container } = renderFileTree([dir("notes"), doc("notes/b.md")]);
+    const child = () => container.querySelector('[data-ftn-path="notes/b.md"]');
+    expect(child()).toBeTruthy();
+    fireEvent.contextMenu(container.querySelector(".ftn-dir-row")!, { clientX: 1, clientY: 2 });
+    clickMenuItem(container, "折叠");
+    expect(child()).toBeNull();
+    fireEvent.contextMenu(container.querySelector(".ftn-dir-row")!, { clientX: 1, clientY: 2 });
+    clickMenuItem(container, "展开");
+    expect(child()).toBeTruthy();
+  });
+
+  it("文件节点右键保留打开/重命名/导出/删除，并复用既有打开与删除确认", () => {
+    tabsStore.reset();
+    edStore.reset();
+    const { container } = renderFileTree([doc("a.md")]);
+    fireEvent.contextMenu(container.querySelector('[data-ftn-path="a.md"]')!, { clientX: 7, clientY: 8 });
+    expect(menuLabels(container)).toEqual(["打开", "重命名", "复制路径", "导出", "删除"]);
+    clickMenuItem(container, "打开");
+    expect(mockedOpenDocument).toHaveBeenCalledWith("a.md");
+
+    fireEvent.contextMenu(container.querySelector('[data-ftn-path="a.md"]')!, { clientX: 7, clientY: 8 });
+    clickMenuItem(container, "删除");
+    const confirmDialog = container.querySelector(".ftn-confirm");
+    expect(confirmDialog?.textContent).toContain("删除「a.md」");
+    expect(vi.mocked(deleteDoc)).not.toHaveBeenCalled();
   });
 });
 

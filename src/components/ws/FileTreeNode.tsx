@@ -91,8 +91,14 @@ interface FileTreeNodeProps {
   stateOverride?: Record<string, FileNodeState>;
   /** 后续 PI 注入的待裁决计数，按 path 查（pending_diff badge）。 */
   pendingCount?: Record<string, number>;
-  /** 右键节点（文件：重命名/导出/删除/复制路径；目录：在此新建文件。PI-FE-13 迁移，CTX-MENU-01）。 */
-  onContextMenu?: (path: string, x: number, y: number, kind: "dir" | "file") => void;
+  /** 右键节点（文件：打开/重命名/导出/删除/复制路径；目录：新建/重命名/展开折叠/删除。PI-FE-13 迁移，CTX-MENU-01）。 */
+  onContextMenu?: (
+    path: string,
+    x: number,
+    y: number,
+    kind: "dir" | "file",
+    meta?: { expanded?: boolean; previewable?: boolean },
+  ) => void;
   /** 预览类型（docx/Excel/PPT/媒体/图片）点击 → 只读预览（PI-FE-22/23/24）。 */
   onPreviewFile?: (path: string) => void;
   /** 当前激活目录（「＋」新建落点）；目录行命中时加激活态标记（WS-NEW-BUTTON-01）。 */
@@ -161,7 +167,7 @@ export function FileTreeNode({
           onContextMenu={(e) => {
             if (!onContextMenu) return;
             e.preventDefault();
-            onContextMenu(node.path, e.clientX, e.clientY, "dir");
+            onContextMenu(node.path, e.clientX, e.clientY, "dir", { expanded });
           }}
         >
           <span className="ftn-caret">{expanded ? "▾" : "▸"}</span>
@@ -234,7 +240,7 @@ export function FileTreeNode({
       onContextMenu={(e) => {
         if (!onContextMenu) return;
         e.preventDefault();
-        onContextMenu(node.path, e.clientX, e.clientY, "file");
+        onContextMenu(node.path, e.clientX, e.clientY, "file", { previewable });
       }}
       title={previewable ? `${node.path}（只读预览）` : node.path}
     >

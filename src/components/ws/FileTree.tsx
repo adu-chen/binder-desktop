@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
@@ -24,7 +24,9 @@ import { exportDoc } from "../../services/prvService";
 import { FileTreeNode, type TreeNode, type FileNodeState } from "./FileTreeNode";
 import { isPreviewOnlyFormat, opensInEditor } from "../../types/fileFormats";
 import { BookExportDialog } from "./BookExportDialog";
-import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { ContextMenu } from "../shell/ContextMenu";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
+import { registerCommands, type CommandContext, type CommandDef } from "../../services/commandRegistry";
 
 /**
  * 文件树容器（A-SYS-C-T-02 §3 Side Panel WS · PI-FE-04）。
@@ -188,6 +190,211 @@ const CREATE_FORMATS = [
 ] as const;
 
 type CreateFormatKey = (typeof CREATE_FORMATS)[number]["key"];
+
+/** 文件树右键三面：空白区、目录节点、文件节点（MenuSurfaceId 子集，CTX-MENU-01 / WS-IC-04）。 */
+type FileTreeExportFormat = "docx" | "html" | "md" | "txt";
+
+interface FileTreeMenuAnchor {
+  x: number;
+  y: number;
+}
+
+type FileTreeMenuState =
+  | { surface: "fileTree.empty"; x: number; y: number }
+  | { surface: "fileTree.folder"; path: string; x: number; y: number; expanded: boolean }
+  | { surface: "fileTree.file"; path: string; x: number; y: number; previewable: boolean };
+
+/** 右键菜单动作桥：命令 run 只解析目标路径/锚点，具体业务动作仍由既有 FileTree 处理器执行（X-FORBID-007）。 */
+interface FileTreeMenuActions {
+  newFile: (dirPath: string) => void;
+  newFolder: (dirPath: string) => void;
+  refresh: () => void;
+  rename: (path: string) => void;
+  expandFolder: (path: string) => void;
+  collapseFolder: (path: string) => void;
+  openFile: (path: string, previewable: boolean) => void;
+  editDraft: (path: string) => void;
+  exportFile: (path: string, format: FileTreeExportFormat) => void;
+  copyPath: (path: string) => void;
+  discardDirty: (path: string) => void;
+  deleteFile: (path: string, anchor: FileTreeMenuAnchor) => void;
+  deleteFolder: (path: string, anchor: FileTreeMenuAnchor) => void;
+}
+
+function menuContextPath(ctx: CommandContext): string {
+  return typeof ctx.fileTreePath === "string" ? ctx.fileTreePath : "";
+}
+
+function menuContextAnchor(ctx: CommandContext): FileTreeMenuAnchor {
+  const raw = ctx.fileTreeAnchor as { x?: unknown; y?: unknown } | null | undefined;
+  return {
+    x: typeof raw?.x === "number" ? raw.x : 0,
+    y: typeof raw?.y === "number" ? raw.y : 0,
+  };
+}
+
+function menuContextExports(ctx: CommandContext): FileTreeExportFormat[] {
+  const raw = ctx.fileTreeExportFormats;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((value): value is FileTreeExportFormat =>
+    value === "docx" || value === "html" || value === "md" || value === "txt",
+  );
+}
+
+/**
+ * 文件树右键命令声明（CTX-MENU-01 / WS-IC-04）。
+ * 菜单项由 CommandDef.contextMenus 汇聚，SurfaceContextMenu 统一渲染并派生 shortcut 文案；
+ * 命令本身不持有业务状态，目标路径/展开态/脏态经 CommandContext 注入。
+ */
+function createFileTreeCommands(getActions: () => FileTreeMenuActions | null): CommandDef[] {
+  const withActions =
+    (run: (actions: FileTreeMenuActions, ctx: CommandContext) => void) =>
+    (ctx: CommandContext): void => {
+      const actions = getActions();
+      if (actions) run(actions, ctx);
+    };
+
+  const exportCommands: CommandDef[] = (["docx", "html", "md", "txt"] as const).map((format, index) => ({
+    id: `ws.file_tree.export_${format}`,
+    label: `导出 ${format.toUpperCase()}`,
+    category: "file",
+    scope: "fileTree",
+    when: (ctx) => menuContextExports(ctx).includes(format),
+    contextMenus: [{ surface: "fileTree.file", group: "export", order: 30 + index, submenu: "导出" }],
+    run: withActions((actions, ctx) => actions.exportFile(menuContextPath(ctx), format)),
+  }));
+
+  return [
+    {
+      id: "ws.file_tree.new_doc",
+      label: "新建文件",
+      category: "file",
+      scope: "fileTree",
+      contextMenus: [
+        { surface: "fileTree.empty", group: "create", order: 10 },
+        { surface: "fileTree.folder", group: "create", order: 10 },
+      ],
+      run: withActions((actions, ctx) => actions.newFile(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.new_folder",
+      label: "新建文件夹",
+      category: "file",
+      scope: "fileTree",
+      contextMenus: [
+        { surface: "fileTree.empty", group: "create", order: 20 },
+        { surface: "fileTree.folder", group: "create", order: 20 },
+      ],
+      run: withActions((actions, ctx) => actions.newFolder(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.refresh",
+      label: "刷新文件树",
+      category: "view",
+      scope: "fileTree",
+      contextMenus: [{ surface: "fileTree.empty", group: "view", order: 30 }],
+      run: withActions((actions) => actions.refresh()),
+    },
+    {
+      id: "ws.file_tree.rename",
+      label: "重命名",
+      category: "file",
+      scope: "fileTree",
+      contextMenus: [
+        { surface: "fileTree.folder", group: "edit", order: 20 },
+        { surface: "fileTree.file", group: "edit", order: 20 },
+      ],
+      run: withActions((actions, ctx) => actions.rename(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.expand",
+      label: "展开",
+      category: "view",
+      scope: "fileTree",
+      when: (ctx) => ctx.fileTreeExpanded === false,
+      contextMenus: [{ surface: "fileTree.folder", group: "view", order: 10 }],
+      run: withActions((actions, ctx) => actions.expandFolder(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.collapse",
+      label: "折叠",
+      category: "view",
+      scope: "fileTree",
+      when: (ctx) => ctx.fileTreeExpanded === true,
+      contextMenus: [{ surface: "fileTree.folder", group: "view", order: 20 }],
+      run: withActions((actions, ctx) => actions.collapseFolder(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.open",
+      label: "打开",
+      category: "file",
+      scope: "fileTree",
+      contextMenus: [{ surface: "fileTree.file", group: "open", order: 10 }],
+      run: withActions((actions, ctx) =>
+        actions.openFile(menuContextPath(ctx), ctx.fileTreePreviewable === true),
+      ),
+    },
+    {
+      id: "ws.file_tree.edit_draft_create",
+      label: "创建编辑草稿",
+      category: "file",
+      scope: "fileTree",
+      when: (ctx) => ctx.fileTreeDraftable === true && ctx.fileTreeHasDraft === false,
+      contextMenus: [{ surface: "fileTree.file", group: "open", order: 20 }],
+      run: withActions((actions, ctx) => actions.editDraft(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.edit_draft_open",
+      label: "打开编辑草稿",
+      category: "file",
+      scope: "fileTree",
+      when: (ctx) => ctx.fileTreeDraftable === true && ctx.fileTreeHasDraft === true,
+      contextMenus: [{ surface: "fileTree.file", group: "open", order: 20 }],
+      run: withActions((actions, ctx) => actions.editDraft(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.copy_path",
+      label: "复制路径",
+      category: "edit",
+      scope: "fileTree",
+      contextMenus: [{ surface: "fileTree.file", group: "edit", order: 21 }],
+      run: withActions((actions, ctx) => actions.copyPath(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.discard_dirty",
+      label: "放弃未保存修改",
+      category: "file",
+      scope: "fileTree",
+      danger: true,
+      when: (ctx) => ctx.fileTreeDirty === true,
+      contextMenus: [{ surface: "fileTree.file", group: "danger", order: 80 }],
+      run: withActions((actions, ctx) => actions.discardDirty(menuContextPath(ctx))),
+    },
+    {
+      id: "ws.file_tree.delete_file",
+      label: "删除",
+      category: "file",
+      scope: "fileTree",
+      danger: true,
+      contextMenus: [{ surface: "fileTree.file", group: "danger", order: 90 }],
+      run: withActions((actions, ctx) =>
+        actions.deleteFile(menuContextPath(ctx), menuContextAnchor(ctx)),
+      ),
+    },
+    {
+      id: "ws.file_tree.delete_folder",
+      label: "删除",
+      category: "file",
+      scope: "fileTree",
+      danger: true,
+      contextMenus: [{ surface: "fileTree.folder", group: "danger", order: 90 }],
+      run: withActions((actions, ctx) =>
+        actions.deleteFolder(menuContextPath(ctx), menuContextAnchor(ctx)),
+      ),
+    },
+    ...exportCommands,
+  ];
+}
 
 /** 文件树底部计数用：可直接进入编辑器链的文件类型；原生 docx/doc 仅预览，不计入（BR-SYS-DATA-012 表项判定）。 */
 function isDirectlyEditableDoc(doc: DocRefView): boolean {
@@ -447,8 +654,8 @@ export function FileTree({
     return () => window.clearTimeout(id);
   }, [query]);
 
-  // 右键菜单（文件：重命名/导出/删除/复制路径；目录：在此新建文件）+ 内联输入（新建/重命名）+ 非阻塞内联确认/提示条。
-  const [menu, setMenu] = useState<{ path: string; x: number; y: number; kind: "dir" | "file" } | null>(null);
+  // 右键菜单（空白区：新建/刷新；目录：新建/重命名/展开折叠/删除；文件：打开/重命名/导出/删除等）+ 内联输入 + 非阻塞确认/提示条。
+  const [menu, setMenu] = useState<FileTreeMenuState | null>(null);
   const [input, setInput] = useState<{ mode: "create" | "rename"; path?: string; format?: CreateFormatKey } | null>(null);
   const [value, setValue] = useState("");
   const [notice, setNotice] = useState<{ kind: "info" | "error"; text: string } | null>(null);
@@ -464,6 +671,22 @@ export function FileTree({
   const [activeDir, setActiveDir] = useState("");
   // 「＋」格式下拉锚点（复用 ContextMenu）。
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
+  // 内联命名输入：菜单选择后由 ContextMenu 归还焦点，不能用 onBlur 关闭（会被焦点归还立即触发）；
+  // 改为捕获阶段 pointerdown 判定点击是否落在输入行内。
+  const inputRowRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!input) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && inputRowRef.current?.contains(target)) return;
+      setMenu(null);
+      setInput(null);
+      setValue("");
+      setNewMenu(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [input]);
 
   // 点击文件：开/激活文档标签 + 经 ws.read_doc 载入编辑器（X-SEQ-002）。
   // 已有会话（文档已打开）→ 仅切活动标签（openDoc 内 setActivePath），不重新读盘，保留未保存编辑。
@@ -639,7 +862,7 @@ export function FileTree({
   };
 
   // 导出：prv.export → 刷新文件树 + 内联状态告知落点。
-  const doExport = async (path: string, format: "docx" | "html" | "md" | "txt") => {
+  const doExport = async (path: string, format: FileTreeExportFormat) => {
     setMenu(null);
     setNotice(null);
     try {
@@ -653,7 +876,7 @@ export function FileTree({
   };
 
   // 按源类型给出可导出目标格式（DOCX/HTML/Markdown/TXT 互转；PDF 走工具栏系统打印）。
-  const exportTargets = (path: string): ("docx" | "html" | "md" | "txt")[] => {
+  const exportTargets = (path: string): FileTreeExportFormat[] => {
     const raw = path.split(".").pop()?.toLowerCase() ?? "";
     const source = raw === "markdown" ? "md" : raw === "htm" ? "html" : raw;
     if (!["docx", "html", "md", "txt"].includes(source)) return [];
@@ -686,8 +909,8 @@ export function FileTree({
     }
   };
 
-  const doDelete = (path: string) => {
-    const anchor = menu ? confirmAnchor(menu.x, menu.y) : undefined;
+  const doDelete = (path: string, anchorPoint?: FileTreeMenuAnchor) => {
+    const anchor = anchorPoint ? confirmAnchor(anchorPoint.x, anchorPoint.y) : undefined;
     setMenu(null);
     const dirtyPaths = dirtyDocTabsUnder(path);
     const hasDirty = dirtyPaths.length > 0;
@@ -727,8 +950,8 @@ export function FileTree({
     }
   };
 
-  const doDeleteFolder = async (path: string) => {
-    const anchor = menu ? confirmAnchor(menu.x, menu.y) : undefined;
+  const doDeleteFolder = async (path: string, anchorPoint?: FileTreeMenuAnchor) => {
+    const anchor = anchorPoint ? confirmAnchor(anchorPoint.x, anchorPoint.y) : undefined;
     setMenu(null);
     const isEmpty = !docs.some((d) => d.relPath.startsWith(`${path}/`));
     const dirtyPaths = dirtyDocTabsUnder(path);
@@ -758,86 +981,48 @@ export function FileTree({
     }
   };
 
-  // 右键菜单项：按目标面生成（X-FORBID-007——全部动作复用既有命令面，无本地业务判断）。
-  const menuItems: ContextMenuDef[] | null = useMemo(() => {
-    if (!menu) return null;
-    if (menu.kind === "dir") {
-      return [
-        {
-          type: "item",
-          id: "new",
-          label: "在此新建文件",
-          onSelect: () => {
-            setInput({ mode: "create", path: menu.path });
-            setValue(menu.path ? `${menu.path}/` : "");
-            setMenu(null);
-          },
-        },
-        { type: "separator", id: "sep-dir-del" },
-        {
-          type: "item",
-          id: "delete-folder",
-          label: "删除",
-          danger: true,
-          onSelect: () => void doDeleteFolder(menu.path),
-        },
-      ];
-    }
-    const items: ContextMenuDef[] = [
-      {
-        type: "item",
-        id: "rename",
-        label: "重命名",
-        onSelect: () => {
-          setInput({ mode: "rename", path: menu.path });
-          setValue(menu.path);
-          setMenu(null);
-        },
-      },
-    ];
-    if (isNativeDraftablePreview(menu.path)) {
-      const draftPath = nativeDraftPath(menu.path);
-      const hasDraft = draftPaths.has(draftPath);
-      items.push({
-        type: "item",
-        id: "edit-draft",
-        label: hasDraft ? "打开编辑草稿" : "创建编辑草稿",
-        onSelect: () => void handleEditDraft(menu.path),
+  // 右键菜单动作桥：命令声明在模块级 createFileTreeCommands，处理器始终取最新投影（X-FORBID-007）。
+  const menuActionsRef = useRef<FileTreeMenuActions | null>(null);
+  menuActionsRef.current = {
+    newFile: (dirPath) => {
+      setMenu(null);
+      setNewMenu(null);
+      setInput({ mode: "create", path: dirPath || undefined });
+      setValue(dirPath ? `${dirPath}/` : "");
+    },
+    newFolder: (dirPath) => {
+      setMenu(null);
+      setNewMenu(null);
+      setInput({ mode: "create", path: dirPath || undefined, format: "folder" });
+      setValue(dirPath ? `${dirPath}/` : "");
+    },
+    refresh: () => {
+      void loadDocs();
+    },
+    rename: (path) => {
+      setMenu(null);
+      setInput({ mode: "rename", path });
+      setValue(path);
+    },
+    expandFolder: (path) => handleToggleFolder(path, true),
+    collapseFolder: (path) => handleToggleFolder(path, false),
+    openFile: (path, previewable) => (previewable ? handlePreviewFile(path) : handleOpenFile(path)),
+    editDraft: handleEditDraft,
+    exportFile: (path, format) => void doExport(path, format),
+    copyPath: (path) => void copyPath(path),
+    discardDirty: (path) => {
+      setMenu(null);
+      void discardDocumentSession(path).then(() => {
+        setNotice({ kind: "info", text: `已放弃未保存修改：${path}` });
       });
-    }
-    for (const fmt of exportTargets(menu.path)) {
-      items.push({
-        type: "item",
-        id: `export-${fmt}`,
-        label: `导出 ${fmt.toUpperCase()}`,
-        onSelect: () => void doExport(menu.path, fmt),
-      });
-    }
-    items.push(
-      { type: "item", id: "copy-path", label: "复制路径", onSelect: () => void copyPath(menu.path) },
-      { type: "separator", id: "sep-del" },
-    );
-    if (dirtyDocTabsUnder(menu.path).length > 0) {
-      const targetPath = menu.path;
-      items.push({
-        type: "item",
-        id: "discard-dirty",
-        label: "放弃未保存修改",
-        danger: true,
-        onSelect: () => {
-          setMenu(null);
-          void discardDocumentSession(targetPath).then(() => {
-            setNotice({ kind: "info", text: `已放弃未保存修改：${targetPath}` });
-          });
-        },
-      });
-    }
-    items.push(
-      { type: "item", id: "delete", label: "删除", danger: true, onSelect: () => void doDelete(menu.path) },
-    );
-    return items;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- menu 为唯一依赖；setInput/setValue 为稳定 setter。
-  }, [menu, draftPaths]);
+    },
+    deleteFile: (path, anchor) => void doDelete(path, anchor),
+    deleteFolder: (path, anchor) => void doDeleteFolder(path, anchor),
+  };
+
+  useEffect(() => {
+    return registerCommands(createFileTreeCommands(() => menuActionsRef.current));
+  }, []);
 
   // 仅 idle 时自动加载（启动恢复预置 / 切换重置会置 idle）；避免覆盖已预置结果。
   useEffect(() => {
@@ -924,6 +1109,7 @@ export function FileTree({
 
   const inputRow = input && (
     <form
+      ref={inputRowRef}
       className="ftn-input-row"
       onSubmit={(e) => {
         e.preventDefault();
@@ -938,15 +1124,39 @@ export function FileTree({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && closeOverlays()}
-        onBlur={closeOverlays}
       />
     </form>
   );
 
-  // 右键上下文菜单（统一 ContextMenu 组件，CTX-MENU-01：文件重命名/导出/复制路径/删除，目录在此新建）。
-  const contextMenu = menu && menuItems && (
-    <ContextMenu items={menuItems} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />
+  // 右键菜单（CTX-MENU-01 / WS-IC-04）：三面均由 CommandRegistry 声明，SurfaceContextMenu 统一渲染。
+  const contextMenu = menu && (
+    <SurfaceContextMenu
+      surface={menu.surface}
+      context={{
+        fileTreePath: menu.surface === "fileTree.empty" ? "" : menu.path,
+        fileTreeAnchor: { x: menu.x, y: menu.y },
+        fileTreeExpanded: menu.surface === "fileTree.folder" ? menu.expanded : undefined,
+        fileTreePreviewable: menu.surface === "fileTree.file" ? menu.previewable : undefined,
+        fileTreeDraftable: menu.surface === "fileTree.file" && isNativeDraftablePreview(menu.path),
+        fileTreeHasDraft:
+          menu.surface === "fileTree.file" && draftPaths.has(nativeDraftPath(menu.path)),
+        fileTreeDirty: menu.surface === "fileTree.file" && dirtyDocTabsUnder(menu.path).length > 0,
+        fileTreeExportFormats: menu.surface === "fileTree.file" ? exportTargets(menu.path) : [],
+      }}
+      x={menu.x}
+      y={menu.y}
+      onClose={() => setMenu(null)}
+    />
   );
+
+  // 空白区右键（P0-7）：节点/搜索结果/输入控件自行接管时不重复开空面菜单。
+  const handleBodyContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest(".ftn-row, .ftn-result, input, textarea, [contenteditable='true']")) return;
+    event.preventDefault();
+    setMenu({ surface: "fileTree.empty", x: event.clientX, y: event.clientY });
+  };
 
   const searchBox = searchOpen ? (
     <div className="ftn-search">
@@ -1013,7 +1223,13 @@ export function FileTree({
             revealPath={agentRevealPath ?? revealPath}
             onOpenFile={handleOpenFile}
             onPreviewFile={handlePreviewFile}
-            onContextMenu={(path, x, y, kind) => setMenu({ path, x, y, kind })}
+            onContextMenu={(path, x, y, kind, meta) =>
+              setMenu(
+                kind === "dir"
+                  ? { surface: "fileTree.folder", path, x, y, expanded: meta?.expanded ?? true }
+                  : { surface: "fileTree.file", path, x, y, previewable: meta?.previewable === true },
+              )
+            }
             stateOverride={stateOverride}
             pendingCount={pendingCount}
             activeDir={activeDir}
@@ -1088,7 +1304,7 @@ export function FileTree({
         {confirmBanner && !pendingConfirm?.anchor ? confirmBanner : null}
         {noticeBanner}
       </div>
-      <div className="ftn-body">{body}</div>
+      <div className="ftn-body" onContextMenu={handleBodyContextMenu}>{body}</div>
       <div className="ftn-statusbar" aria-label="文件树状态栏">
         <span
           className={`ftn-status-refresh is-${status}`}
