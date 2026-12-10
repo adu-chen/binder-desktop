@@ -16,6 +16,7 @@ import {
   scheduleNativeMenuSync,
 } from "../services/commandRegistry";
 import { CloseConfirmDialog } from "../components/shell/CloseConfirmDialog";
+import { CommandPalette } from "../components/shell/CommandPalette";
 import { ShortcutHelpDialog } from "../components/shell/ShortcutHelpDialog";
 import { Welcome } from "./Welcome";
 import { Workbench } from "./Workbench";
@@ -89,6 +90,7 @@ export function App() {
   const { activeWorkspace } = useWorkspaceShell();
   const themePreference = useThemePreference();
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   useEffect(() => {
     void restoreActiveWorkspace();
@@ -195,6 +197,16 @@ export function App() {
         run: () => {
           void requestClose();
         },
+      },
+      {
+        id: "view.command_palette",
+        label: "命令面板",
+        category: "view",
+        shortcut: "Mod+Shift+P",
+        scope: "global",
+        allowInInput: true,
+        nativeMenu: true,
+        run: () => setCommandPaletteOpen((prev) => !prev),
       },
       {
         id: "help.shortcuts",
@@ -328,6 +340,7 @@ export function App() {
     <>
       {activeWorkspace ? <Workbench /> : <Welcome />}
       <CloseConfirmDialog />
+      <CommandPalette open={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
       <ShortcutHelpDialog open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
     </>
   );

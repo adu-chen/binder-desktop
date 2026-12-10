@@ -26,6 +26,7 @@ pub const MENU_EDIT_CUT_ID: &str = "edit.cut";
 pub const MENU_EDIT_COPY_ID: &str = "edit.copy";
 pub const MENU_EDIT_PASTE_ID: &str = "edit.paste";
 pub const MENU_EDIT_SELECT_ALL_ID: &str = "edit.select_all";
+pub const MENU_VIEW_COMMAND_PALETTE_ID: &str = "view.command_palette";
 pub const MENU_VIEW_TOGGLE_SIDEBAR_ID: &str = "view.toggle_sidebar";
 pub const MENU_VIEW_TOGGLE_AGENT_ID: &str = "view.toggle_agent";
 pub const MENU_THEME_SYSTEM_ID: &str = "view.theme.system";
@@ -45,6 +46,7 @@ pub const ALL_MANAGED_MENU_IDS: &[&str] = &[
     MENU_EDIT_COPY_ID,
     MENU_EDIT_PASTE_ID,
     MENU_EDIT_SELECT_ALL_ID,
+    MENU_VIEW_COMMAND_PALETTE_ID,
     MENU_VIEW_TOGGLE_SIDEBAR_ID,
     MENU_VIEW_TOGGLE_AGENT_ID,
     MENU_THEME_SYSTEM_ID,
@@ -235,7 +237,10 @@ pub fn handle_menu_event<R: tauri::Runtime>(app: &tauri::AppHandle<R>, command_i
     }
 
     if let Some(main_win) = app.get_webview_window("main") {
-        if matches!(command_id, MENU_APP_SETTINGS_ID | MENU_HELP_SHORTCUTS_ID) {
+        if matches!(
+            command_id,
+            MENU_APP_SETTINGS_ID | MENU_HELP_SHORTCUTS_ID | MENU_VIEW_COMMAND_PALETTE_ID
+        ) {
             let _ = main_win.set_focus();
         }
         if command_id == MENU_EDIT_SELECT_ALL_ID {
@@ -380,6 +385,18 @@ pub fn install_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         ],
     )?;
 
+    let command_palette = MenuItem::with_id(
+        app,
+        MENU_VIEW_COMMAND_PALETTE_ID,
+        "命令面板…",
+        true,
+        Some("CmdOrCtrl+Shift+P"),
+    )?;
+    managed.insert(
+        MENU_VIEW_COMMAND_PALETTE_ID.into(),
+        ManagedMenuItem::Action(command_palette.clone()),
+    );
+
     let toggle_sidebar = CheckMenuItem::with_id(
         app,
         MENU_VIEW_TOGGLE_SIDEBAR_ID,
@@ -442,6 +459,8 @@ pub fn install_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         "视图",
         true,
         &[
+            &command_palette,
+            &PredefinedMenuItem::separator(app)?,
             &toggle_sidebar,
             &toggle_agent,
             &PredefinedMenuItem::separator(app)?,
@@ -524,6 +543,7 @@ mod tests {
             MENU_DOC_SAVE_ID,
             MENU_DOC_SAVE_ALL_ID,
             MENU_TAB_CLOSE_ID,
+            MENU_VIEW_COMMAND_PALETTE_ID,
             MENU_VIEW_TOGGLE_SIDEBAR_ID,
             MENU_VIEW_TOGGLE_AGENT_ID,
             MENU_HELP_SHORTCUTS_ID,

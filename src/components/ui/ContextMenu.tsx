@@ -90,6 +90,7 @@ export function ContextMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const subMenuRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const didSelectRef = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
   const [cursor, setCursor] = useState(0);
   const [openSubmenuIndex, setOpenSubmenuIndex] = useState<number | null>(null);
@@ -140,6 +141,7 @@ export function ContextMenu({
   };
 
   useEffect(() => {
+    didSelectRef.current = false;
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const menu = menuRef.current;
     if (!menu) return;
@@ -150,6 +152,8 @@ export function ContextMenu({
     setOpenSubmenuIndex(null);
     menu.focus();
     return () => {
+      // 若用户通过选择菜单项触发了动作（如打开内联重命名输入框/弹窗），不抢回焦点，避免触发新输入框 onBlur。
+      if (didSelectRef.current) return;
       if (previousFocus.current?.isConnected) previousFocus.current.focus();
     };
     // x/y 变化视为重新打开；只在打开时定位一次。
@@ -198,6 +202,7 @@ export function ContextMenu({
       openSubmenuAt(rawIndex, true);
       return;
     }
+    didSelectRef.current = true;
     onClose();
     item.onSelect?.();
   };
@@ -206,6 +211,7 @@ export function ContextMenu({
     const subItems = openSubmenuEntry?.submenu;
     const item = subItems?.[rawSubIndex];
     if (item?.type !== "item" || item.disabled) return;
+    didSelectRef.current = true;
     onClose();
     item.onSelect?.();
   };

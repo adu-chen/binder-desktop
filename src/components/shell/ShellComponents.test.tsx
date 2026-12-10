@@ -29,6 +29,7 @@ import {
   Toast,
   computeMenuPosition,
 } from "../ui";
+import { CommandPalette } from "./CommandPalette";
 import { ShortcutHelpDialog } from "./ShortcutHelpDialog";
 import {
   executeCommand,
@@ -979,6 +980,163 @@ describe("LeftRail · 侧栏顺序与工作区精简", () => {
     welcomeEntry.unmount();
     workspaceShell._projectActive(null);
     workspaceShell._projectRecent([]);
+  });
+});
+
+describe("SYS-IC-04 · IME 守卫、右键焦点保护与命令面板", () => {
+  afterEach(() => {
+    cleanup();
+    resetCommandRegistryForTest();
+  });
+
+  it("P0-8: Dialog 与 Popover 在 IME 组合态按 Esc 不误关，非组合态正常关闭", () => {
+    const onDialogClose = vi.fn();
+    const dialogView = render(
+      <Dialog open onClose={onDialogClose} title="IME 测试弹窗">
+        <Button>按钮</Button>
+      </Dialog>,
+    );
+    fireEvent.keyDown(document, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(document, { key: "Escape", keyCode: 229 });
+    expect(onDialogClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDialogClose).toHaveBeenCalledTimes(1);
+    dialogView.unmount();
+
+    const anchor = document.createElement("button");
+    document.body.appendChild(anchor);
+    const onPopoverClose = vi.fn();
+    const popView = render(
+      <Popover open onClose={onPopoverClose} anchorRef={{ current: anchor }} ariaLabel="IME 浮层">
+        <Button>内容</Button>
+      </Popover>,
+    );
+    try {
+      fireEvent.keyDown(document, { key: "Escape", isComposing: true });
+      expect(onPopoverClose).not.toHaveBeenCalled();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onPopoverClose).toHaveBeenCalledTimes(1);
+    } finally {
+      popView.unmount();
+      anchor.remove();
+    }
+  });
+
+  it("ContextMenu 选择菜单项后不抢回焦点，Esc 关闭时仍归还焦点", () => {
+    const trigger = document.createElement("button");
+    const inlineInput = document.createElement("input");
+    document.body.appendChild(trigger);
+    document.body.appendChild(inlineInput);
+    try {
+      // 1. 选择菜单项打开内联输入框并聚焦：卸载时不得把焦点抢回 trigger
+      trigger.focus();
+      let open = true;
+      const view = render(
+        <UiContextMenu
+          ariaLabel="焦点测试菜单"
+          items={[
+            {
+              type: "item",
+              id: "rename",
+              label: "重命名",
+              onSelect: () => {
+                inlineInput.focus();
+              },
+            },
+          ]}
+          x={10}
+          y={10}
+          onClose={() => {
+            open = false;
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("menuitem", { name: "重命名" }));
+      expect(open).toBe(false);
+      view.unmount();
+      expect(document.activeElement).toBe(inlineInput);
+
+      // 2. 按 Esc 取消菜单：卸载时归还焦点给 trigger
+      trigger.focus();
+      const escClose = vi.fn();
+      const escView = render(
+        <UiContextMenu
+          ariaLabel="Esc 归还菜单"
+          items={[{ type: "item", id: "a", label: "项", onSelect: vi.fn() }]}
+          x={10}
+          y={10}
+          onClose={escClose}
+        />,
+      );
+      fireEvent.keyDown(screen.getByRole("menu", { name: "Esc 归还菜单" }), { key: "Escape" });
+      expect(escClose).toHaveBeenCalledTimes(1);
+      escView.unmount();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      trigger.remove();
+      inlineInput.remove();
+    }
+  });
+
+  it("CommandPalette 自动从 CommandRegistry 派生可执行命令，支持搜索、键盘导航与执行", () => {
+    resetCommandRegistryForTest();
+    const runSave = vi.fn();
+    const runTheme = vi.fn();
+    const d1 = registerCommand({
+      id: "doc.save",
+      label: "保存文档",
+      category: "file",
+      shortcut: "Mod+S",
+      nativeMenu: true,
+      run: runSave,
+    });
+    const d2 = registerCommand({
+      id: "view.theme.dark",
+      label: "深色外观",
+      category: "view",
+      nativeMenu: true,
+      run: runTheme,
+    });
+    const d3 = registerCommand({
+      id: "fileTree.only_ctx",
+      label: "仅右键项",
+      contextMenus: [{ surface: "fileTree.file", group: "ops", order: 1 }],
+      run: vi.fn(),
+    });
+    const d4 = registerCommand({
+      id: "doc.disabled",
+      label: "已禁用项",
+      nativeMenu: true,
+      disabled: () => true,
+      run: vi.fn(),
+    });
+    const onClose = vi.fn();
+    try {
+      render(<CommandPalette open onClose={onClose} />);
+      expect(screen.getByRole("option", { name: /保存文档/ })).toBeTruthy();
+      expect(screen.getByRole("option", { name: /深色外观/ })).toBeTruthy();
+      // 仅右键 target 项与禁用项不得出现在命令面板
+      expect(screen.queryByRole("option", { name: /仅右键项/ })).toBeNull();
+      expect(screen.queryByRole("option", { name: /已禁用项/ })).toBeNull();
+
+      const searchInput = screen.getByLabelText("搜索命令");
+      fireEvent.change(searchInput, { target: { value: "深色" } });
+      expect(screen.queryByRole("option", { name: /保存文档/ })).toBeNull();
+      expect(screen.getByRole("option", { name: /深色外观/ })).toBeTruthy();
+
+      // IME 组合态按 Enter 不触发执行
+      fireEvent.keyDown(searchInput, { key: "Enter", isComposing: true });
+      expect(runTheme).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(searchInput, { key: "Enter" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(runTheme).toHaveBeenCalledTimes(1);
+    } finally {
+      d4();
+      d3();
+      d2();
+      d1();
+    }
   });
 });
 

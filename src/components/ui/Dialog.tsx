@@ -8,6 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { createFocusTrap } from "./focusTrap";
+import { isImeComposing } from "../../services/commandRegistry";
 
 export interface DialogProps {
   open?: boolean;
@@ -74,7 +75,7 @@ export function Dialog({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || busy) return;
+      if (isImeComposing(event) || event.key !== "Escape" || busy) return;
       // 嵌套弹窗：只有焦点所在的那层响应 Esc，避免同时关闭父子。
       if (!panelRef.current?.contains(document.activeElement)) return;
       event.preventDefault();
