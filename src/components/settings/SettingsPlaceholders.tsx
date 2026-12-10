@@ -147,7 +147,29 @@ export function ShortcutsSettingsView() {
   const q = query.trim().toLowerCase();
 
   const groups = useMemo(() => {
-    const withShortcuts = commands.filter((cmd) => Boolean(cmd.shortcut));
+    // DEF-R2-P3-01: a cheat sheet must list one row per key chord. Multiple scoped commands
+    // may bind the same shortcut (e.g. editor 复制 vs preview 复制所选内容); keep the highest
+    // priority one and, on ties, the shortest label.
+    const byShortcut = new Map<string, CommandDef>();
+    for (const cmd of commands) {
+      if (!cmd.shortcut) continue;
+      const formatted = formatShortcut(cmd.shortcut);
+      if (!formatted) continue;
+      const current = byShortcut.get(formatted);
+      if (!current) {
+        byShortcut.set(formatted, cmd);
+        continue;
+      }
+      const currentPriority = current.priority ?? 0;
+      const candidatePriority = cmd.priority ?? 0;
+      if (
+        candidatePriority > currentPriority
+        || (candidatePriority === currentPriority && cmd.label.length < current.label.length)
+      ) {
+        byShortcut.set(formatted, cmd);
+      }
+    }
+    const withShortcuts = Array.from(byShortcut.values());
     return SHORTCUT_CATEGORY_META.map((cat) => {
       const items = withShortcuts
         .filter((cmd) => (cmd.category ?? "help") === cat.id)
