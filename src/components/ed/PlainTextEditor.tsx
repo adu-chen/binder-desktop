@@ -11,9 +11,9 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
-import { search, searchKeymap } from "@codemirror/search";
+import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { edStore, hashLogicalContent, useEdStore } from "../../store/edStore";
 import { deStore } from "../../store/deStore";
 import { saveDocument } from "../../services/edService";
@@ -36,6 +36,8 @@ import { acknowledgePreview } from "../../services/agService";
 import { expireOverlappingPendingDiffs } from "../../services/deService";
 import { extensionOf, getFormatSpec } from "../../types/fileFormats";
 import type { EditorExportFormat } from "./exportTargets";
+import { executeCommand, isImeComposing, registerCommands } from "../../services/commandRegistry";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
 
 /**
  * @GOV
@@ -226,6 +228,31 @@ export async function loadPlainTextLanguage(relPath: string): Promise<Extension 
  * rules:    BR-ED-DATA-013, BR-ED-STATE-003, BR-DE-DATA-001
  * boundary: in=PlainTextSessionAndCodeMirrorView | out=CodeMirrorHostWithSaveConflictAndTextLineDiffPreview | does_not=normalizeLineEndingsOrWriteDiskWithoutSave
  */
+type PlainExportFormat = Exclude<EditorExportFormat, "pdf">;
+
+function plainExportTargets(path: string): PlainExportFormat[] {
+  return (getFormatSpec(path)?.exportTargets ?? []).filter(
+    (target): target is PlainExportFormat =>
+      target === "docx" || target === "html" || target === "md" || target === "txt" || target === "epub",
+  );
+}
+
+/** 当前纯文本右键快照；命令只读此对象，不持有业务真值。 */
+interface PlainTextMenuTarget {
+  canCopy: boolean;
+  canCut: boolean;
+  canPaste: boolean;
+  exportFormats: PlainExportFormat[];
+  onCopy: () => void;
+  onCut: () => void;
+  onPaste: () => void;
+  onSelectAll: () => void;
+  onFind: () => void;
+  onSave: () => void;
+  onPrint: () => void;
+  onExport: (format: PlainExportFormat) => void;
+}
+
 export function PlainTextEditor({ path }: { path: string }) {
   const { loadSeq, jumpLine, openPath: activePath } = useEdStore();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -256,6 +283,7 @@ export function PlainTextEditor({ path }: { path: string }) {
   const metricsRef = useRef({ chars: 0, words: 0 });
   const [notice, setNotice] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; target: PlainTextMenuTarget } | null>(null);
 
   const updateStatus = useCallback((recomputeMetrics = false) => {
     const view = viewRef.current;
@@ -620,11 +648,7 @@ export function PlainTextEditor({ path }: { path: string }) {
     return registerDiffHostAdapter(adapter);
   }, [activePath, path, oversized, updateStatus]);
 
-  type PlainExportFormat = Exclude<EditorExportFormat, "pdf">;
-  const exportTargets: PlainExportFormat[] = (getFormatSpec(path)?.exportTargets ?? []).filter(
-    (target): target is PlainExportFormat =>
-      target === "docx" || target === "html" || target === "md" || target === "txt" || target === "epub",
-  );
+  const exportTargets = plainExportTargets(path);
 
   const handleExport = async (format: PlainExportFormat) => {
     const saved = await saveRef.current();
@@ -658,6 +682,207 @@ export function PlainTextEditor({ path }: { path: string }) {
       setNotice(`打印失败：${error instanceof Error ? error.message : String(error)}`);
       cleanup();
     }
+  };
+
+  const handleExportRef = useRef(handleExport);
+  handleExportRef.current = handleExport;
+  const handlePrintRef = useRef(handlePrint);
+  handlePrintRef.current = handlePrint;
+
+  // SYS-IC-01：仅活动纯文本实例注册 scope=plaintext 命令；保活隐藏实例不覆盖活动实例。
+  useEffect(() => {
+    if (activePath !== path || oversized) return;
+    const whenActive = () => edStore.getSnapshot().activePath === path && !oversizedRef.current;
+    const view = () => viewRef.current;
+    return registerCommands([
+      {
+        id: "doc.save",
+        label: "保存",
+        category: "file",
+        shortcut: "Mod+S",
+        scope: "plaintext",
+        allowInInput: true,
+        nativeMenu: true,
+        when: whenActive,
+        contextMenus: [{ surface: "editor.plaintext", group: "file", order: 10 }],
+        run: () => { void saveRef.current(); },
+      },
+      {
+        id: "doc.print",
+        label: "打印",
+        category: "file",
+        scope: "plaintext",
+        when: whenActive,
+        contextMenus: [{ surface: "editor.plaintext", group: "file", order: 50 }],
+        run: () => { void handlePrintRef.current(); },
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "plaintext",
+        nativeMenu: true,
+        when: whenActive,
+        contextMenus: [{ surface: "editor.plaintext", group: "edit", order: 10 }],
+        run: () => {
+          const current = view();
+          if (current) undo(current);
+        },
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "plaintext",
+        nativeMenu: true,
+        when: whenActive,
+        contextMenus: [{ surface: "editor.plaintext", group: "edit", order: 20 }],
+        run: () => {
+          const current = view();
+          if (current) redo(current);
+        },
+      },
+      {
+        id: "edit.cut",
+        label: "剪切",
+        category: "edit",
+        scope: "plaintext",
+        when: (ctx) => Boolean((ctx.target as PlainTextMenuTarget | null)?.canCut),
+        contextMenus: [{ surface: "editor.plaintext", group: "edit", order: 30 }],
+        run: (ctx) => (ctx.target as PlainTextMenuTarget | null)?.onCut(),
+      },
+      {
+        id: "edit.copy",
+        label: "复制",
+        category: "edit",
+        scope: "plaintext",
+        when: (ctx) => Boolean((ctx.target as PlainTextMenuTarget | null)?.canCopy),
+        contextMenus: [{ surface: "editor.plaintext", group: "edit", order: 40 }],
+        run: (ctx) => (ctx.target as PlainTextMenuTarget | null)?.onCopy(),
+      },
+      {
+        id: "edit.paste",
+        label: "粘贴",
+        category: "edit",
+        scope: "plaintext",
+        when: (ctx) => Boolean((ctx.target as PlainTextMenuTarget | null)?.canPaste),
+        contextMenus: [{ surface: "editor.plaintext", group: "edit", order: 50 }],
+        run: (ctx) => (ctx.target as PlainTextMenuTarget | null)?.onPaste(),
+      },
+      {
+        id: "edit.select_all",
+        label: "全选",
+        category: "edit",
+        shortcut: "Mod+A",
+        scope: "plaintext",
+        nativeMenu: true,
+        when: whenActive,
+        contextMenus: [{ surface: "editor.plaintext", group: "edit", order: 60 }],
+        run: () => {
+          const current = view();
+          if (!current) return;
+          current.dispatch({ selection: { anchor: 0, head: current.state.doc.length } });
+          current.focus();
+        },
+      },
+      {
+        id: "editor.find",
+        label: "查找",
+        category: "edit",
+        shortcut: "Mod+F",
+        scope: "plaintext",
+        allowInInput: true,
+        when: whenActive,
+        contextMenus: [{ surface: "editor.plaintext", group: "find", order: 10 }],
+        run: () => {
+          const current = view();
+          if (current) openSearchPanel(current);
+        },
+      },
+      ...plainExportTargets(path).map((format) => ({
+        id: `doc.export_${format}`,
+        label: format.toUpperCase(),
+        category: "file" as const,
+        scope: "plaintext" as const,
+        when: (ctx: { target?: unknown }) => Boolean(
+          (ctx.target as PlainTextMenuTarget | null)?.exportFormats.includes(format),
+        ),
+        contextMenus: [{
+          surface: "editor.plaintext" as const,
+          group: "file",
+          order: 20,
+          submenu: "导出",
+        }],
+        run: (ctx: { target?: unknown }) => (ctx.target as PlainTextMenuTarget | null)?.onExport(format),
+      })),
+    ]);
+  }, [activePath, path, oversized]);
+
+  // P0-2：SaveAll 仍在 capture 阶段拦截 ⌘S；活动纯文本实例先执行单文档保存。
+  useEffect(() => {
+    if (activePath !== path || oversized) return;
+    const onCaptureSave = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void executeCommand("doc.save");
+    };
+    window.addEventListener("keydown", onCaptureSave, true);
+    return () => window.removeEventListener("keydown", onCaptureSave, true);
+  }, [activePath, path, oversized]);
+
+  useEffect(() => {
+    setCtxMenu(null);
+  }, [activePath, path]);
+
+  const onPlainContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (activePath !== path || oversized) return;
+    const current = viewRef.current;
+    if (!current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const range = current.state.selection.main;
+    const selectionText = range.empty ? "" : current.state.sliceDoc(range.from, range.to);
+    setCtxMenu({
+      x: event.clientX,
+      y: event.clientY,
+      target: {
+        canCopy: Boolean(selectionText),
+        canCut: Boolean(selectionText),
+        canPaste: typeof navigator.clipboard?.readText === "function",
+        exportFormats: plainExportTargets(path),
+        onCopy: () => {
+          if (selectionText) void navigator.clipboard?.writeText(selectionText).catch(() => {});
+        },
+        onCut: () => {
+          if (!selectionText) return;
+          void navigator.clipboard?.writeText(selectionText).catch(() => {});
+          current.dispatch({ changes: { from: range.from, to: range.to, insert: "" } });
+          current.focus();
+        },
+        onPaste: () => {
+          void navigator.clipboard?.readText().then((text) => {
+            if (!text) return;
+            const activeView = viewRef.current;
+            if (!activeView) return;
+            activeView.dispatch(activeView.state.replaceSelection(text));
+            activeView.focus();
+          }).catch(() => {});
+        },
+        onSelectAll: () => {
+          current.dispatch({ selection: { anchor: 0, head: current.state.doc.length } });
+          current.focus();
+        },
+        onFind: () => openSearchPanel(current),
+        onSave: () => { void saveRef.current(); },
+        onPrint: () => { void handlePrintRef.current(); },
+        onExport: (format) => { void handleExportRef.current(format); },
+      },
+    });
   };
 
   return (
@@ -704,7 +929,7 @@ export function PlainTextEditor({ path }: { path: string }) {
           </pre>
         </div>
       ) : (
-        <div className="pte-editor" ref={hostRef} aria-label="纯文本编辑区" />
+        <div className="pte-editor" ref={hostRef} aria-label="纯文本编辑区" onContextMenu={onPlainContextMenu} />
       )}
       <div className="pte-status">
         <span>行 {status.line}，列 {status.col}</span>
@@ -713,6 +938,16 @@ export function PlainTextEditor({ path }: { path: string }) {
         <span title="UTF-8 纯文本：逐字保存，保留原换行符与制表符；非 UTF-8 文件不会被自动转码。.json/.yaml 等代码/配置文件同样在此宿主编辑。">{oversized ? "只读保护" : "纯文本"}</span>
       </div>
       <pre ref={printRef} className={PRINT_SURFACE_CLASS} aria-hidden="true" />
+      {ctxMenu && (
+        <SurfaceContextMenu
+          surface="editor.plaintext"
+          context={{ target: ctxMenu.target }}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onClose={() => setCtxMenu(null)}
+          ariaLabel="纯文本操作"
+        />
+      )}
       {conflict && (
         <div className="ed-inline-confirm" role="alertdialog" aria-label="保存冲突确认">
           <span>{conflict.message}</span>

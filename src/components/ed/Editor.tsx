@@ -67,7 +67,7 @@ import {
 import { isRichDocSession } from "./editorHostRegistry";
 import { deStore, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { assistStore, type AssistTarget } from "../../store/assistStore";
-import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { ContextMenu, type ContextMenuEntry } from "../ui/ContextMenu";
 import {
   makePersistedSnapshot,
   persistSessionSnapshot,
@@ -4193,13 +4193,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (ok) editor.view.dispatch(tr);
   };
 
-  const ctxMenuItems: ContextMenuDef[] | null = (() => {
+  const ctxMenuItems: ContextMenuEntry[] | null = (() => {
     if (!ctxMenu || !editor) return null;
     const objectPos = ctxMenu.objectPos;
     const objectNode = objectPos === undefined ? null : editor.state.doc.nodeAt(objectPos);
     const objectKind = objectNode ? objectKindOf(objectNode.type.name) : null;
     if (objectKind && objectPos !== undefined) {
-      const objectItems: ContextMenuDef[] = contextActionsFor(objectKind, {
+      const objectItems: ContextMenuEntry[] = contextActionsFor(objectKind, {
         readOnly: objectKind === "coverPage" || objectKind === "tocBlock" || objectKind === "protectedDocxObject",
       }).map((action) => ({
         type: "item",
@@ -4210,7 +4210,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           else runObjectAction(action.id, objectPos);
         },
       }));
-      const tableItems: ContextMenuDef[] = objectKind === "table" ? [
+      const tableItems: ContextMenuEntry[] = objectKind === "table" ? [
         { type: "separator", id: "sep-table" },
         { type: "item", id: "row-before", label: "在上方插入行", onSelect: () => { editor.chain().focus().addRowBefore().run(); } },
         { type: "item", id: "row-after", label: "在下方插入行", onSelect: () => { editor.chain().focus().addRowAfter().run(); } },
@@ -4226,9 +4226,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       return [...objectItems, ...tableItems, { type: "separator", id: "sep-object" },
         { type: "item", id: "paste", label: "粘贴", onSelect: doPaste }];
     }
-    const commentMenuItems: ContextMenuDef[] = (() => {
+    const commentMenuItems: ContextMenuEntry[] = (() => {
       if (editFormat !== "html" || !openPath) return [];
-      const items: ContextMenuDef[] = [];
+      const items: ContextMenuEntry[] = [];
       if (ctxMenu.commentId) {
         const hit = getDocxV2Comments(openPath).find((c) => c.id === ctxMenu.commentId);
         if (hit) {

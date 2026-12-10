@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "ED-IC-08",
+  "scope_id": "ED-IC-08",
+  "task_id": "ED-IC-08",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 ED-IC-08：PlainText/HtmlCanvas 接入 CommandRegistry 与 SurfaceContextMenu，补 IME/保活守卫，清理 ED 3 处旧 shell/ContextMenu；验收后不自动 commit。",
+  "scope_reason": "闭环 ED 交互 Chrome 残余断层：纯文本零命令/零右键、HTML 零命令且 IME/保活守卫与右键原语落后、3 处旧菜单壳未收口。全部复用既有真实动作，不做占位。",
+  "issue_trace": ".governance/issues/ED-IC-08.md",
+  "allowed_files": [
+    "src/components/ed/PlainTextEditor.tsx",
+    "src/components/ed/HtmlCanvasEditor.tsx",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/TableMoveControls.tsx",
+    "src/components/ed/ImageMoveControls.tsx",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/issues/ED-IC-08.md",
+    ".governance/scopes/ED-IC-08.json"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/components/ui/**",
+    "src/components/shell/**",
+    "src/shell/**",
+    "src-tauri/**",
+    "src/components/ws/**",
+    "src/components/ag/**",
+    "src/components/de/**",
+    "src/components/prv/**",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "未新增测试文件/用例，断言并入既有 EditorCore/EditorControls 用例，ED 基线不变。",
+    "本 Scope 未登记进 .governance/active_scope.json（主指针由并行组维护）。"
+  ]
+}

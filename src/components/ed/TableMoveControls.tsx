@@ -4,7 +4,7 @@ import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import { activeTableSnapshot, moveActiveTable } from "../../services/edTableOps";
-import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { ContextMenu, type ContextMenuEntry } from "../ui/ContextMenu";
 
 function findActiveTablePos(editor: Editor): number | null {
   const selection = editor.state.selection;
@@ -206,7 +206,7 @@ export function TableMoveControls({
     event.stopPropagation();
     setCtxMenu({ x: event.clientX, y: event.clientY });
   };
-  const ctxMenuItems: ContextMenuDef[] | null = ctxMenu
+  const ctxMenuItems: ContextMenuEntry[] | null = ctxMenu
     ? [{ type: "item", id: "delete", label: "删除表格", danger: true, onSelect: remove }]
     : null;
   const supports = (capability: MoveControlView["capabilities"][number]) => view.capabilities.includes(capability);

@@ -8,7 +8,7 @@ import {
   moveActiveImage,
 } from "../../services/edImageOps";
 import { setObjectWrapMode, type ObjectWrapMode } from "../../services/edObjectCommands";
-import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { ContextMenu, type ContextMenuEntry } from "../ui/ContextMenu";
 import { decodeFnPlotSpecFromAlt, IMAGE_CROP_MODE_EVENT } from "./extensions/ResizableImage";
 import { parseVisualDiagramSpec, type VisualDiagramSpec } from "./VisualDiagramDialog";
 
@@ -188,7 +188,7 @@ export function ImageMoveControls({
     event.stopPropagation();
     setCtxMenu({ x: event.clientX, y: event.clientY });
   };
-  const ctxMenuItems: ContextMenuDef[] | null = ctxMenu
+  const ctxMenuItems: ContextMenuEntry[] | null = ctxMenu
     ? [{ type: "item", id: "delete", label: "删除图片", danger: true, onSelect: remove }]
     : null;
   const moveHint = view.standalone ? undefined : "混排文字中的行内图片不能按块移动";

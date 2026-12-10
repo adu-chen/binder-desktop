@@ -77,6 +77,8 @@ import {
   type HtmlRibbonCommands,
   type HtmlViewLayout,
 } from "./html/HtmlRibbon";
+import { executeCommand, isImeComposing, registerCommands } from "../../services/commandRegistry";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
 
 /**
  * @GOV
@@ -86,6 +88,18 @@ import {
  * rules:    BR-ED-DATA-010, BR-PRV-DATA-004
  * boundary: in=WorkspaceHtmlRelPathAndSingleTruthHtmlUdeSession | out=StandaloneHtmlCanvasHostWithBinderNativeRibbonProbeIframeAndCodeMirror6 | does_not=mount_docx_ribbon_or_split_via_tiptap
  */
+
+/** 当前 HTML 节点右键快照；命令只读此对象，不持有业务真值。 */
+interface HtmlNodeMenuTarget {
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onCopySelector: () => void;
+  onDelete: () => void;
+}
 
 function errorText(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
@@ -673,6 +687,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   // 10. 宿主快捷键（⌘S / ⌘Z / ⌘⇧Z）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isImeComposing(e)) return;
+      if (edStore.getSnapshot().activePath !== path) return;
       if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
         if (
@@ -711,6 +727,135 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [viewLayout, handleUndo, handleRedo]);
+
+  // SYS-IC-01：仅活动 HTML 实例注册 scope=html 命令；隐藏保活实例不覆盖活动实例。
+  useEffect(() => {
+    if (edStore.getSnapshot().activePath !== path) return;
+    const whenActive = () => edStore.getSnapshot().activePath === path;
+    return registerCommands([
+      {
+        id: "doc.save",
+        label: "保存",
+        category: "file",
+        shortcut: "Mod+S",
+        scope: "html",
+        allowInInput: true,
+        nativeMenu: true,
+        when: whenActive,
+        run: () => { void saveRef.current(false); },
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "html",
+        nativeMenu: true,
+        when: whenActive,
+        run: () => handleUndo(),
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "html",
+        nativeMenu: true,
+        when: whenActive,
+        run: () => handleRedo(),
+      },
+      {
+        id: "editor.find",
+        label: "查找",
+        category: "edit",
+        shortcut: "Mod+F",
+        scope: "html",
+        allowInInput: true,
+        when: whenActive,
+        run: () => setFindMode("find"),
+      },
+      {
+        id: "editor.replace",
+        label: "替换",
+        category: "edit",
+        shortcut: "Mod+H",
+        scope: "html",
+        allowInInput: true,
+        when: whenActive,
+        run: () => setFindMode("replace"),
+      },
+      {
+        id: "html.node.edit",
+        label: "编辑元素",
+        category: "edit",
+        scope: "html",
+        when: (ctx) => Boolean(ctx.target),
+        contextMenus: [{ surface: "editor.html", group: "node", order: 10 }],
+        run: (ctx) => (ctx.target as HtmlNodeMenuTarget | null)?.onEdit(),
+      },
+      {
+        id: "html.node.duplicate",
+        label: "复制节点",
+        category: "edit",
+        scope: "html",
+        when: (ctx) => Boolean(ctx.target),
+        contextMenus: [{ surface: "editor.html", group: "node", order: 20 }],
+        run: (ctx) => (ctx.target as HtmlNodeMenuTarget | null)?.onDuplicate(),
+      },
+      {
+        id: "html.node.move_up",
+        label: "上移",
+        category: "edit",
+        scope: "html",
+        when: (ctx) => Boolean((ctx.target as HtmlNodeMenuTarget | null)?.canMoveUp),
+        contextMenus: [{ surface: "editor.html", group: "node", order: 30 }],
+        run: (ctx) => (ctx.target as HtmlNodeMenuTarget | null)?.onMoveUp(),
+      },
+      {
+        id: "html.node.move_down",
+        label: "下移",
+        category: "edit",
+        scope: "html",
+        when: (ctx) => Boolean((ctx.target as HtmlNodeMenuTarget | null)?.canMoveDown),
+        contextMenus: [{ surface: "editor.html", group: "node", order: 40 }],
+        run: (ctx) => (ctx.target as HtmlNodeMenuTarget | null)?.onMoveDown(),
+      },
+      {
+        id: "html.node.copy_selector",
+        label: "复制选择器",
+        category: "edit",
+        scope: "html",
+        when: (ctx) => Boolean(ctx.target),
+        contextMenus: [{ surface: "editor.html", group: "node", order: 50 }],
+        run: (ctx) => (ctx.target as HtmlNodeMenuTarget | null)?.onCopySelector(),
+      },
+      {
+        id: "html.node.delete",
+        label: "删除节点",
+        category: "edit",
+        scope: "html",
+        danger: true,
+        when: (ctx) => Boolean(ctx.target),
+        contextMenus: [{ surface: "editor.html", group: "node", order: 60 }],
+        run: (ctx) => (ctx.target as HtmlNodeMenuTarget | null)?.onDelete(),
+      },
+    ]);
+  }, [edSnap.activePath, path, handleUndo, handleRedo]);
+
+  // P0-2：SaveAll 仍在 capture 阶段拦截 ⌘S；活动 HTML 实例先执行单文档保存。
+  useEffect(() => {
+    if (edStore.getSnapshot().activePath !== path) return;
+    const onCaptureSave = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void executeCommand("doc.save");
+    };
+    window.addEventListener("keydown", onCaptureSave, true);
+    return () => window.removeEventListener("keydown", onCaptureSave, true);
+  }, [edSnap.activePath, path]);
 
   if (edSession && edSession.contentFormat !== "text") {
     return (
@@ -1337,6 +1482,42 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const safeSlideIdx = slides.length > 0 ? Math.min(presentIndex, slides.length - 1) : 0;
   const activeSlide = slides[safeSlideIdx] ?? null;
 
+  const htmlMenuTarget: HtmlNodeMenuTarget | null = contextMenu && selectedElement
+    ? (() => {
+        const siblings = selectedElement.parentSid
+          ? session.parseMap.elements.filter((el) => el.parentSid === selectedElement.parentSid)
+          : [];
+        const index = siblings.findIndex((el) => el.sid === selectedElement.sid);
+        return {
+          canMoveUp: index > 0,
+          canMoveDown: index >= 0 && index < siblings.length - 1,
+          onEdit: () => setContextMenu(null),
+          onDuplicate: () => {
+            duplicateNode();
+            setContextMenu(null);
+          },
+          onMoveUp: () => {
+            if (index > 0) handleMoveElement("before", siblings[index - 1]!.sid);
+            setContextMenu(null);
+          },
+          onMoveDown: () => {
+            if (index >= 0 && index < siblings.length - 1) {
+              handleMoveElement("after", siblings[index + 1]!.sid);
+            }
+            setContextMenu(null);
+          },
+          onCopySelector: () => {
+            copySelector();
+            setContextMenu(null);
+          },
+          onDelete: () => {
+            handleRemoveElement();
+            setContextMenu(null);
+          },
+        };
+      })()
+    : null;
+
   return (
     <div
       className="ed-html-canvas-host"
@@ -1606,104 +1787,15 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         </div>
       )}
 
-      {contextMenu && (
-        <div
-          role="presentation"
-          style={{ position: "fixed", inset: 0, zIndex: 60 }}
-          onClick={() => setContextMenu(null)}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            setContextMenu(null);
-          }}
-        >
-          <div
-            role="menu"
-            aria-label="HTML 元素上下文菜单"
-            style={{
-              position: "absolute",
-              left: contextMenu.x,
-              top: contextMenu.y,
-              minWidth: 160,
-              padding: 4,
-              borderRadius: 8,
-              border: "1px solid #cbd5e1",
-              background: "#ffffff",
-              boxShadow: "0 8px 24px rgba(15, 23, 42, 0.18)",
-              display: "grid",
-              gap: 2,
-              fontSize: 12,
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button type="button" role="menuitem" onClick={() => setContextMenu(null)}>
-              编辑元素
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                duplicateNode();
-                setContextMenu(null);
-              }}
-            >
-              复制节点
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                if (selectedElement?.parentSid) {
-                  const siblings = session.parseMap.elements.filter(
-                    (el) => el.parentSid === selectedElement.parentSid,
-                  );
-                  const index = siblings.findIndex((el) => el.sid === selectedElement.sid);
-                  if (index > 0) handleMoveElement("before", siblings[index - 1]!.sid);
-                }
-                setContextMenu(null);
-              }}
-            >
-              上移
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                if (selectedElement?.parentSid) {
-                  const siblings = session.parseMap.elements.filter(
-                    (el) => el.parentSid === selectedElement.parentSid,
-                  );
-                  const index = siblings.findIndex((el) => el.sid === selectedElement.sid);
-                  if (index >= 0 && index < siblings.length - 1) {
-                    handleMoveElement("after", siblings[index + 1]!.sid);
-                  }
-                }
-                setContextMenu(null);
-              }}
-            >
-              下移
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                copySelector();
-                setContextMenu(null);
-              }}
-            >
-              复制选择器
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                handleRemoveElement();
-                setContextMenu(null);
-              }}
-            >
-              删除节点
-            </button>
-          </div>
-        </div>
+      {contextMenu && htmlMenuTarget && (
+        <SurfaceContextMenu
+          surface="editor.html"
+          context={{ target: htmlMenuTarget }}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={() => setContextMenu(null)}
+          ariaLabel="HTML 元素上下文菜单"
+        />
       )}
 
       {exportStatus && (

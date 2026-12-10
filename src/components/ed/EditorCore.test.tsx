@@ -1628,6 +1628,54 @@ it("WP-HTML-UDE-CANVAS-02：独立宿主画布点选自动激活元素格式上�
     expect(getHtmlUdeSession("canvas.html")?.selectedSid).toBe(pNode.sid);
     expect((view.getByTitle("HTML 交互预览") as HTMLIFrameElement).style.height).toBe("1452px");
 
+    // PRV-IC-08：HTML 活动态注册 scope=html 命令；右键菜单迁移到统一 SurfaceContextMenu。
+    const htmlCommands = await import("../../services/commandRegistry");
+    expect(htmlCommands.getCommand("doc.save")?.scope).toBe("html");
+    expect(htmlCommands.getCommand("edit.undo")?.scope).toBe("html");
+    expect(htmlCommands.getCommand("editor.find")?.scope).toBe("html");
+    // 保活不可见态：activePath 切到别的文档后，本实例的窗口级快捷键不得继续响应。
+    edStore.loadDoc("other-canvas.html", "<html><body>other</body></html>", 2, null, "html_file", "text", { activate: false });
+    act(() => {
+      edStore.setActivePath("other-canvas.html");
+    });
+    await waitFor(() => {
+      expect(edStore.getSnapshot().activePath).toBe("other-canvas.html");
+    });
+    fireEvent.keyDown(window, { key: "s", metaKey: true });
+    expect(saveSpy).not.toHaveBeenCalled();
+    act(() => {
+      edStore.setActivePath("canvas.html");
+    });
+    await waitFor(() => {
+      expect(edStore.getSnapshot().activePath).toBe("canvas.html");
+    });
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:context_menu",
+            v: getHtmlUdeSession("canvas.html")!.previewEpoch,
+            sid: pNode.sid,
+            x: 30,
+            y: 40,
+          },
+        }),
+      );
+    });
+    expect(view.getByRole("menu", { name: "HTML 元素上下文菜单" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "编辑元素" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "复制节点" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "删除节点" })).toBeTruthy();
+    fireEvent.mouseDown(view.getByRole("menuitem", { name: "复制选择器" }));
+    await waitFor(() => {
+      expect(view.queryByRole("menu", { name: "HTML 元素上下文菜单" })).toBeNull();
+      expect(view.getByText(/已复制选择器：/)).toBeTruthy();
+    });
+
+    // IME 组合态下 ⌘S 不得触发保存。
+    fireEvent.keyDown(window, { key: "s", metaKey: true, isComposing: true });
+    expect(saveSpy).not.toHaveBeenCalled();
+
     // 3. 点击快速访问栏「保存」，确认直接写入更新后的唯一真值（不再被旧 TipTap 覆盖）
     fireEvent.click(view.getByTitle("保存当前 HTML 文档 (⌘S)"));
     await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
@@ -1909,6 +1957,42 @@ it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 C
     expect(content.textContent).toContain("第一行");
     const cm = EditorView.findFromDOM(view.container.querySelector(".cm-editor") as HTMLElement);
     expect(cm).not.toBeNull();
+
+    // PRV-IC-08：纯文本活动态注册 scope=plaintext 命令，右键通过 SurfaceContextMenu 暴露真实动作。
+    const commandRegistry = await import("../../services/commandRegistry");
+    expect(commandRegistry.getCommand("doc.save")?.scope).toBe("plaintext");
+    expect(commandRegistry.getCommand("edit.undo")?.scope).toBe("plaintext");
+    expect(commandRegistry.getCommand("editor.find")?.scope).toBe("plaintext");
+    const pte = view.container.querySelector(".pte-editor") as HTMLElement;
+    fireEvent.contextMenu(pte, { clientX: 5, clientY: 6 });
+    expect(view.getByRole("menuitem", { name: "保存" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "撤销" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "重做" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "全选" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "查找" })).toBeTruthy();
+    fireEvent.mouseDown(view.getByRole("menuitem", { name: "全选" }));
+    await waitFor(() => {
+      expect(cm!.state.selection.main.from).toBe(0);
+      expect(cm!.state.selection.main.to).toBe(cm!.state.doc.length);
+    });
+    fireEvent.contextMenu(pte, { clientX: 5, clientY: 6 });
+    expect(view.getByRole("menuitem", { name: "剪切" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "复制" })).toBeTruthy();
+    fireEvent.mouseDown(view.getByRole("menuitem", { name: "查找" }));
+    await waitFor(() => {
+      expect(view.container.querySelector(".cm-search")).toBeTruthy();
+    });
+    const edService = await import("../../services/edService");
+    const saveSpy = vi.spyOn(edService, "saveDocument").mockResolvedValue({ ok: true });
+    fireEvent.contextMenu(pte, { clientX: 5, clientY: 6 });
+    fireEvent.mouseDown(view.getByRole("menuitem", { name: "保存" }));
+    await waitFor(() => {
+      expect(saveSpy).toHaveBeenCalledWith("第一行\r\n\t第二行\r\n", false);
+    });
+    saveSpy.mockRestore();
+    act(() => {
+      cm!.dispatch({ selection: { anchor: 0 } });
+    });
 
     // 组合态生命周期：compositionstart/update/end 不丢文本；组合中 dispatch 仍逐字写回且保持 CRLF。
     act(() => {
