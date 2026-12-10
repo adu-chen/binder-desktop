@@ -730,6 +730,27 @@ describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", ()
     await waitFor(() => {
       expect(mediaSpy).toHaveBeenCalledTimes(2);
     });
+
+    // PRV-IC-06：预览区右键按图片能力展示缩放/旋转，不出现导出或草稿入口。
+    const body = container.querySelector(".prv-body") as HTMLElement;
+    fireEvent.contextMenu(body, { clientX: 12, clientY: 12 });
+    expect(screen.getByRole("menuitem", { name: "放大" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "缩小" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "适应窗口" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "向左旋转 90°" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "向右旋转 90°" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "导出" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "创建编辑草稿" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "放映幻灯片" })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "向右旋转 90°" }));
+    await waitFor(() => {
+      expect((container.querySelector("img.prv-image") as HTMLImageElement).getAttribute("data-rotation")).toBe("180");
+    });
+    fireEvent.contextMenu(body, { clientX: 12, clientY: 12 });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "放大" }));
+    await waitFor(() => {
+      expect(screen.getByTitle("缩放比例（当前 110%）")).toBeTruthy();
+    });
   });
 
   it("视频格式（mp4/mov/webm等）走 mediaSrc 授权并挂载 video.prv-media", async () => {
@@ -772,6 +793,22 @@ describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", ()
     });
     expect(previewSpy).toHaveBeenCalledWith("docs/doc.pdf");
     expect(mediaSpy).not.toHaveBeenCalled();
+
+    // PRV-IC-06：PDF 不支持缩放/旋转/格式导出，右键仅保留打印、重载与本地打开。
+    const pdfBody = container.querySelector(".prv-body") as HTMLElement;
+    fireEvent.contextMenu(pdfBody, { clientX: 12, clientY: 12 });
+    expect(screen.getByRole("menuitem", { name: "打印" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "重新加载预览" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "放大" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "适应窗口" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "向左旋转 90°" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "导出" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "创建编辑草稿" })).toBeNull();
+    const openExternalSpy = vi.spyOn(prvService, "openExternal").mockResolvedValue();
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "在本地应用中打开" }));
+    await waitFor(() => {
+      expect(openExternalSpy).toHaveBeenCalledWith("docs/doc.pdf");
+    });
 
     // ED-CORE-1：docx / table / image / pdf 四模式打印都必须走统一 printCurrentWindow（prv.print），
     // 不得再直调 WKWebView 下无响应的 window.print()。
@@ -1007,11 +1044,60 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     const invalidateSpy = vi.spyOn(docxEngineBridge, "invalidateDocxPreviewCache");
     const loadSpy = vi.spyOn(docxEngineBridge, "loadDocxForPreview");
 
-    render(<PrvPanel path="note.docx" />);
+    const { container } = render(<PrvPanel path="note.docx" />);
     await waitFor(() => {
       expect(screen.getByTestId("docx-preview")).toBeTruthy();
     });
     expect(loadSpy).toHaveBeenCalledWith("note.docx", expect.any(Object), 0);
+
+    // PRV-IC-06：DOCX 右键提供草稿/重载/导出/打印/本地打开；导出走真实 exportDoc。
+    const docxBody = container.querySelector(".prv-body") as HTMLElement;
+    fireEvent.contextMenu(docxBody, { clientX: 12, clientY: 12 });
+    expect(screen.getByRole("menuitem", { name: "创建编辑草稿" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "重新加载预览" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "导出" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "打印" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "在本地应用中打开" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "向左旋转 90°" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "放映幻灯片" })).toBeNull();
+
+    const openExternalSpy = vi.spyOn(prvService, "openExternal").mockResolvedValue();
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "在本地应用中打开" }));
+    await waitFor(() => {
+      expect(openExternalSpy).toHaveBeenCalledWith("note.docx");
+    });
+
+    fireEvent.contextMenu(docxBody, { clientX: 12, clientY: 12 });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "导出" }));
+    const exportSpy = vi.spyOn(prvService, "exportDoc").mockResolvedValue("note.export.md");
+    vi.spyOn(wsService, "loadDocs").mockResolvedValue();
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "Markdown" }));
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith("note.docx", "md");
+    });
+
+    // 文本选区存在时提供复制项，并写入选中的可读文本。
+    const previewRoot = screen.getByTestId("docx-preview");
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(previewRoot);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.contextMenu(docxBody, { clientX: 12, clientY: 12 });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "复制所选内容" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalled();
+    });
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    } else {
+      // @ts-expect-error 测试清理：jsdom 默认无 clipboard 属性。
+      delete navigator.clipboard;
+    }
+    selection?.removeAllRanges();
 
     // 保存完成事件触发缓存清理并重新加载新版本
     act(() => {
@@ -1036,6 +1122,11 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     });
     const loadDocsSpy = vi.spyOn(wsService, "loadDocs").mockResolvedValue(undefined);
     const openDocSpy = vi.spyOn(edService, "openDocument").mockResolvedValue(undefined);
+
+    fireEvent.contextMenu(docxBody, { clientX: 12, clientY: 12 });
+    expect(screen.getByRole("menuitem", { name: "打开编辑草稿" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "创建编辑草稿" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu", { name: "预览操作" }), { key: "Escape" });
 
     fireEvent.click(screen.getByTitle("打开编辑草稿"));
     await waitFor(() => {

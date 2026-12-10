@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "PRV-IC-06",
+  "scope_id": "PRV-IC-06",
+  "task_id": "PRV-IC-06",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "PRV",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 PRV-IC-06：预览区右键接入统一 CommandRegistry/SurfaceContextMenu，仅复用 PrvToolbar 既有回调，按预览类型与能力动态显隐；验收后汇报，不自行 commit。",
+  "scope_reason": "落地 AUD-INTERACTION-CHROME-01 P0-3 / W4 IC-09：PrvPanel 预览区此前无右键菜单，全局兜底仅屏蔽原生菜单。按只读边界把复制、视图、文档动作与导出子菜单挂到 preview.content surface。",
+  "issue_trace": ".governance/issues/PRV-IC-06.md",
+  "allowed_files": [
+    "src/components/prv/PrvPanel.tsx",
+    "src/components/prv/PrvToolbar.test.tsx",
+    ".governance/issues/PRV-IC-06.md",
+    ".governance/scopes/PRV-IC-06.json"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/components/ui/**",
+    "src/shell/**",
+    "src-tauri/**",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/prv/DocxPreview.tsx",
+    "src/components/prv/PptxPreview.tsx",
+    "src/components/prv/TablePreview.tsx",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "未新增 it()，断言并入既有 PrvPanel 图片/PDF/DOCX 用例，避免修改 PRV 基线。",
+    "本 Scope 未登记进 .governance/active_scope.json（主指针由并行组维护）。"
+  ]
+}

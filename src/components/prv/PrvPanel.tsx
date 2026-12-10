@@ -13,10 +13,18 @@ import {
   resolvePreviewKind,
   type FilePreviewKind,
 } from "../../types/fileFormats";
-import { PrvToolbar, type PreviewExportFormat } from "./PrvToolbar";
+import {
+  PrvToolbar,
+  draftPathForNativePreview,
+  getPreviewToolbarCapabilities,
+  type PreviewExportFormat,
+} from "./PrvToolbar";
 import { TbBtn } from "../ed/edToolbarParts";
 import { openNativeDraft } from "../../services/edDraft";
 import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
+import { registerCommands } from "../../services/commandRegistry";
+import { useWsStore } from "../../store/wsStore";
 
 /**
  * PRV 预览面板（PRV-VIEW · 只读硬边界 · PI-FE-22/24 · 2026-07-03 #1 表格式预览 · PRV-PREVIEW-OPT-01 缓存链路）。
@@ -33,6 +41,178 @@ type Mode = FilePreviewKind | "unsupported";
 
 /** TIFF 单帧转码上限：超过后不冒险在渲染进程整图解码。 */
 const TIFF_MAX_BYTES = 64 * 1024 * 1024;
+
+/** 预览右键目标快照：动作均为 PrvToolbar 既有回调的包装，不新增业务能力。 */
+interface PreviewMenuTarget {
+  selectionText: string;
+  canZoom: boolean;
+  canFit: boolean;
+  canRotate: boolean;
+  canSlideshow: boolean;
+  canCreateDraft: boolean;
+  hasDraft: boolean;
+  canReload: boolean;
+  canPrint: boolean;
+  canOpenExternal: boolean;
+  exportFormats: readonly PreviewExportFormat[];
+  onCopy: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onFit: () => void;
+  onRotate: (deltaDeg: -90 | 90) => void;
+  onSlideshow: () => void;
+  onEnterEdit: () => void;
+  onReload: () => void;
+  onExport: (format: PreviewExportFormat) => void;
+  onPrint: () => void;
+  onOpenExternal: () => void;
+}
+
+const PREVIEW_EXPORT_LABELS: Record<PreviewExportFormat, string> = {
+  docx: "Word 文档",
+  html: "HTML 网页",
+  md: "Markdown",
+  txt: "纯文本",
+  epub: "EPUB 电子书",
+};
+const PREVIEW_EXPORT_FORMATS = Object.keys(PREVIEW_EXPORT_LABELS) as PreviewExportFormat[];
+
+let previewMenuCommandsRegistered = false;
+/** 模块级单例注册：单一预览宿主共享 preview.content 菜单命令。 */
+function ensurePreviewMenuCommands(): void {
+  if (previewMenuCommandsRegistered) return;
+  previewMenuCommandsRegistered = true;
+  registerCommands([
+    {
+      id: "prv.preview.copy",
+      label: "复制所选内容",
+      category: "edit",
+      shortcut: "Mod+C",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.selectionText),
+      contextMenus: [{ surface: "preview.content", group: "copy", order: 10 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onCopy(),
+    },
+    {
+      id: "prv.preview.zoom_in",
+      label: "放大",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canZoom),
+      contextMenus: [{ surface: "preview.content", group: "view", order: 10 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onZoomIn(),
+    },
+    {
+      id: "prv.preview.zoom_out",
+      label: "缩小",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canZoom),
+      contextMenus: [{ surface: "preview.content", group: "view", order: 20 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onZoomOut(),
+    },
+    {
+      id: "prv.preview.fit",
+      label: "适应窗口",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canFit),
+      contextMenus: [{ surface: "preview.content", group: "view", order: 30 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onFit(),
+    },
+    {
+      id: "prv.preview.rotate_left",
+      label: "向左旋转 90°",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canRotate),
+      contextMenus: [{ surface: "preview.content", group: "view", order: 40 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onRotate(-90),
+    },
+    {
+      id: "prv.preview.rotate_right",
+      label: "向右旋转 90°",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canRotate),
+      contextMenus: [{ surface: "preview.content", group: "view", order: 50 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onRotate(90),
+    },
+    {
+      id: "prv.preview.slideshow",
+      label: "放映幻灯片",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canSlideshow),
+      contextMenus: [{ surface: "preview.content", group: "view", order: 60 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onSlideshow(),
+    },
+    {
+      id: "prv.preview.create_draft",
+      label: "创建编辑草稿",
+      category: "file",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canCreateDraft
+        && !(ctx.target as PreviewMenuTarget | null)?.hasDraft),
+      contextMenus: [{ surface: "preview.content", group: "document", order: 10 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onEnterEdit(),
+    },
+    {
+      id: "prv.preview.open_draft",
+      label: "打开编辑草稿",
+      category: "file",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canCreateDraft
+        && (ctx.target as PreviewMenuTarget | null)?.hasDraft),
+      contextMenus: [{ surface: "preview.content", group: "document", order: 10 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onEnterEdit(),
+    },
+    {
+      id: "prv.preview.reload",
+      label: "重新加载预览",
+      category: "view",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canReload),
+      contextMenus: [{ surface: "preview.content", group: "document", order: 20 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onReload(),
+    },
+    ...PREVIEW_EXPORT_FORMATS.map((format) => ({
+      id: `prv.preview.export_${format}`,
+      label: PREVIEW_EXPORT_LABELS[format],
+      category: "file" as const,
+      scope: "preview" as const,
+      when: (ctx: { target?: unknown }) => Boolean(
+        (ctx.target as PreviewMenuTarget | null)?.exportFormats.includes(format),
+      ),
+      contextMenus: [{
+        surface: "preview.content" as const,
+        group: "document",
+        order: 30,
+        submenu: "导出",
+      }],
+      run: (ctx: { target?: unknown }) => (ctx.target as PreviewMenuTarget | null)?.onExport(format),
+    })),
+    {
+      id: "prv.preview.print",
+      label: "打印",
+      category: "file",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canPrint),
+      contextMenus: [{ surface: "preview.content", group: "document", order: 50 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onPrint(),
+    },
+    {
+      id: "prv.preview.open_external",
+      label: "在本地应用中打开",
+      category: "file",
+      scope: "preview",
+      when: (ctx) => Boolean((ctx.target as PreviewMenuTarget | null)?.canOpenExternal),
+      contextMenus: [{ surface: "preview.content", group: "document", order: 60 }],
+      run: (ctx) => (ctx.target as PreviewMenuTarget | null)?.onOpenExternal(),
+    },
+  ]);
+}
+ensurePreviewMenuCommands();
 
 /** 预览模式分流：唯一来源是格式能力表（BR-SYS-DATA-012）；无渲染器的格式显式「不支持」。 */
 function modeOf(path: string): Mode {
@@ -66,6 +246,8 @@ export function PrvPanel({ path }: { path: string }) {
   const [docxToolbar, setDocxToolbar] = useState<DocxPreviewToolbarState | null>(null);
   const [pptxToolbar, setPptxToolbar] = useState<PptxPreviewToolbarState | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const { docs } = useWsStore();
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; target: PreviewMenuTarget } | null>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const noticeTimerRef = useRef<number | null>(null);
@@ -354,6 +536,59 @@ export function PrvPanel({ path }: { path: string }) {
         }
       : undefined;
 
+  const onPreviewContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return;
+    const targetEl = event.target as HTMLElement | null;
+    if (targetEl?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const caps = mode === "unsupported" ? null : getPreviewToolbarCapabilities(mode, path);
+    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+    const selectionInside = Boolean(
+      selection
+      && selection.rangeCount > 0
+      && bodyRef.current
+      && selection.anchorNode
+      && bodyRef.current.contains(selection.anchorNode),
+    );
+    const selectionText = selectionInside && selection && !selection.isCollapsed
+      ? selection.toString().trim()
+      : "";
+    const expectedDraftPath = draftPathForNativePreview(path);
+    const hasDraft = docs.some((doc) => !doc.isDir && doc.relPath === expectedDraftPath);
+    const exportFormats = caps?.exportFormats ?? [];
+    setCtxMenu({
+      x: event.clientX,
+      y: event.clientY,
+      target: {
+        selectionText,
+        canZoom: Boolean(caps?.canZoom),
+        canFit: Boolean(onFitView),
+        canRotate: Boolean(caps?.canRotate),
+        canSlideshow: mode === "pptx" && Boolean(pptxToolbar?.onPlaySlideshow),
+        canCreateDraft: Boolean(caps?.canCreateDraft),
+        hasDraft,
+        canReload: true,
+        canPrint: Boolean(caps?.canPrint),
+        canOpenExternal: true,
+        exportFormats,
+        onCopy: () => {
+          if (selectionText) void navigator.clipboard?.writeText(selectionText);
+        },
+        onZoomIn: () => handleZoomChange(stepZoom(zoom, ZOOM.step)),
+        onZoomOut: () => handleZoomChange(stepZoom(zoom, -ZOOM.step)),
+        onFit: () => onFitView?.(),
+        onRotate: (deltaDeg) => handleRotate(deltaDeg),
+        onSlideshow: () => pptxToolbar?.onPlaySlideshow?.(),
+        onEnterEdit: () => void enterEdit(),
+        onReload: () => handleReload(),
+        onExport: (format) => void handleExport(format),
+        onPrint: () => handlePrint(),
+        onOpenExternal: () => void openLocal(),
+      },
+    });
+  };
+
   const extraActions =
     mode === "docx" && docxToolbar && (docxToolbar.commentCount > 0 || docxToolbar.noteCount > 0) ? (
       <>
@@ -423,6 +658,7 @@ export function PrvPanel({ path }: { path: string }) {
       <div
         ref={bodyRef}
         className="prv-body"
+        onContextMenu={onPreviewContextMenu}
         style={{
           "--prv-zoom":
             mode === "pptx" || mode === "docx" || isXlsxCanvasPreview ? "1" : String(zoom),
@@ -509,6 +745,16 @@ export function PrvPanel({ path }: { path: string }) {
           />
         )}
       </div>
+      {ctxMenu && (
+        <SurfaceContextMenu
+          surface="preview.content"
+          context={{ target: ctxMenu.target }}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onClose={() => setCtxMenu(null)}
+          ariaLabel="预览操作"
+        />
+      )}
       <footer className="prv-statusbar" role="status" aria-label="预览状态栏">
         <span className="prv-statusbar-readonly">只读</span>
         <span className="prv-statusbar-format" title={path}>{formatLabel}</span>
