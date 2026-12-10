@@ -5,8 +5,8 @@
   "task_id": "SYS-CLEAN-01",
   "task_type": "CODE_CHANGE",
   "owner_module": "SYS",
-  "status": "IN_PROGRESS",
-  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "governance_phase": "CLOSED",
   "created_at": "2026-12-10",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-10 用户指令「推进sys组工作」及解除并行 WS-CLEAN-01 的 ownership 阻断：合并收纳 ACCT-CLEAN-01 对 AccountSettingsView.tsx 的 10 行去占位改动。",
@@ -36,5 +36,7 @@
     "governance.config.json"
   ],
   "stop_conditions": [],
-  "unresolved_items": []
+  "unresolved_items": [],
+  "closed_at": "2026-12-10",
+  "commit": "22230b0d"
 }

@@ -5,8 +5,8 @@
   "task_id": "WS-CLEAN-01",
   "task_type": "CODE_CHANGE",
   "owner_module": "WS",
-  "status": "IN_PROGRESS",
-  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "governance_phase": "CLOSED",
   "created_at": "2026-12-10",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-10 人类任务单 WS-CLEAN-01：工作区移除弹窗真实接线（去占位）与旧菜单引用收口；明确要求先汇报、确认后再提交。",
@@ -48,5 +48,7 @@
   "unresolved_items": [
     "governance:audit 的 worktree diff ownership 被并行 SYS-CLEAN-01 的未登记改动 src/components/settings/AccountSettingsView.tsx 阻断（该系统文件不在其 allowed_files，反而在 forbidden_files）；WS-CLEAN-01 全部改动均已被本 Scope 认领，需 SYS 侧修正 Scope 或提交/还原后才能取得绿审计。",
     "docs/00_core/A-CORE-C-R-01_ADUS.md 由 governance:generate 基于含 SYS-CLEAN-01 并行改动的整树生成；提交前若 SYS 侧继续增删 @GOV 块，需重跑 generate。"
-  ]
+  ],
+  "closed_at": "2026-12-10",
+  "commit": "b32f8557"
 }
