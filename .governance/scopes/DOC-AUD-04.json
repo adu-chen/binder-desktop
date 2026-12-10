@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "DOC-AUD-04",
+  "scope_id": "DOC-AUD-04",
+  "task_id": "DOC-AUD-04",
+  "task_type": "TEST_ONLY",
+  "owner_module": "DOC",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-09",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单 DOC-AUD-04（AUD-TEST-CLOSURE-01）：清理 pptx_routes.rs 静默跳过（改显式 #[ignore]）并补零外部依赖损坏包拒绝测试。",
+  "scope_reason": "消除 src-tauri/src/doc/pptx_routes.rs 依赖本地样本库时的静默 pass，改为显式 #[ignore] 并补充无外部依赖的损坏 PPTX 包拒绝断言。",
+  "issue_trace": null,
+  "allowed_files": [
+    ".governance/scopes/DOC-AUD-04.json",
+    "src-tauri/src/doc/pptx_routes.rs"
+  ],
+  "forbidden_files": [
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

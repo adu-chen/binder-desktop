@@ -1919,13 +1919,16 @@ mod tests {
     use super::*;
     use crate::doc::pptx_session::Session;
 
+    // Corpus benchmark: depends on the private pptx-preview-samples corpus, which is not in git.
     #[test]
+    #[ignore = "requires local pptx-preview-samples corpus"]
     fn real_sample_chart_f64_dual_part_roundtrip_via_persistent_ref() {
         let sample_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../pptx-preview-samples/商务汇报.pptx");
-        if !sample_path.exists() {
-            return;
-        }
+        assert!(
+            sample_path.exists(),
+            "corpus benchmark requires ../pptx-preview-samples/商务汇报.pptx"
+        );
         let orig_bytes = std::fs::read(&sample_path).expect("read sample pptx");
         let mut session = Session::open(orig_bytes).expect("open sample");
         let proj = session.project().expect("project sample");
@@ -2084,11 +2087,17 @@ mod tests {
         changed
     }
 
+    // Corpus benchmark (S1–S5): depends on the private pptx-preview-samples corpus.
     #[test]
+    #[ignore = "requires local pptx-preview-samples corpus"]
     fn phase3_real_corpus_roundtrip_validation_and_metrics() {
         use std::time::Instant;
         let samples_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../pptx-preview-samples");
+        assert!(
+            samples_dir.exists(),
+            "corpus benchmark requires ../pptx-preview-samples; run with --ignored on a corpus machine"
+        );
         let out_dir = std::path::PathBuf::from("/tmp/binder-pptx-phase3-outputs");
         let _ = std::fs::create_dir_all(&out_dir);
 
@@ -2332,14 +2341,86 @@ mod tests {
                 val_orig.errors
             );
         }
-
-        // S6: 03_损坏文件错误态验证.pptx (must be rejected cleanly by both open and validator)
-        let s6_path = samples_dir.join("03_损坏文件错误态验证.pptx");
-        if s6_path.exists() {
-            let corrupt = std::fs::read(&s6_path).unwrap();
-            assert!(Session::open(corrupt.clone()).is_err());
-            assert!(!crate::doc::pptx_validator::validate_pptx_bytes(&corrupt).ok);
-            println!("[PHASE3][S6] corrupt_bytes={} rejected=true", corrupt.len());
-        }
     }
+    /// Rebuild the standard blank package with parts mutated/removed (no external fixtures).
+    fn rebuild_blank_pptx(
+        mutate: impl FnOnce(&mut std::collections::BTreeMap<String, Vec<u8>>),
+    ) -> Vec<u8> {
+        use std::io::{Cursor, Read, Write};
+        let blank = crate::doc::pptx_session::create_blank_pptx_bytes().expect("blank package");
+        let mut archive = zip::ZipArchive::new(Cursor::new(blank)).expect("zip archive");
+        let mut parts = std::collections::BTreeMap::new();
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).expect("zip entry");
+            let name = entry.name().to_owned();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).expect("read entry");
+            parts.insert(name, bytes);
+        }
+        mutate(&mut parts);
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::FileOptions::default();
+        for (name, bytes) in parts {
+            writer.start_file(name, options).expect("start part");
+            writer.write_all(&bytes).expect("write part");
+        }
+        writer.finish().expect("finish zip").into_inner()
+    }
+
+    /// Every corrupted package must be rejected by the hard validator, and container-level
+    /// corruption must additionally fail the open/projection path. `open_must_fail` is false
+    /// only for packages whose envelope is still readable (e.g. a missing `[Content_Types].xml`):
+    /// `Session::open` intentionally defers package-structure validation to `validate_pptx_bytes`,
+    /// which remains the mandatory save gate.
+    fn assert_corrupt_package_rejected(label: &str, bytes: &[u8], open_must_fail: bool) {
+        let opened = Session::open(bytes.to_vec())
+            .and_then(|session| session.project().map(|_| ()));
+        if open_must_fail {
+            assert!(
+                opened.is_err(),
+                "{label}: Session::open/project must reject the corrupted package"
+            );
+        } else {
+            assert!(
+                opened.is_ok(),
+                "{label}: expected the read envelope to stay tolerant, validator must reject"
+            );
+        }
+        let report = crate::doc::pptx_validator::validate_pptx_bytes(bytes);
+        assert!(
+            !report.ok,
+            "{label}: validate_pptx_bytes must reject the corrupted package (errors={:?})",
+            report.errors
+        );
+    }
+
+    #[test]
+    fn corrupted_pptx_packages_are_rejected_without_external_fixtures() {
+        // 1a. Non-ZIP garbage bytes.
+        assert_corrupt_package_rejected("garbage bytes", b"this is definitely not a zip archive", true);
+        // 1b. Truncated ZIP: valid local header prefix but no complete central directory.
+        let blank = crate::doc::pptx_session::create_blank_pptx_bytes().expect("blank package");
+        assert_corrupt_package_rejected("truncated zip", &blank[..blank.len() / 2], true);
+
+        // 2a. Valid ZIP but missing [Content_Types].xml.
+        let missing_content_types = rebuild_blank_pptx(|parts| {
+            parts.remove("[Content_Types].xml");
+        });
+        assert_corrupt_package_rejected("missing [Content_Types].xml", &missing_content_types, false);
+        // 2b. Valid ZIP but missing ppt/presentation.xml.
+        let missing_presentation = rebuild_blank_pptx(|parts| {
+            parts.remove("ppt/presentation.xml");
+        });
+        assert_corrupt_package_rejected("missing ppt/presentation.xml", &missing_presentation, true);
+
+        // 3. Unparseable (unclosed) slide XML inside an otherwise valid package.
+        let malformed_slide = rebuild_blank_pptx(|parts| {
+            parts.insert(
+                "ppt/slides/slide1.xml".to_owned(),
+                b"<p:sld><p:cSld><p:spTree>".to_vec(),
+            );
+        });
+        assert_corrupt_package_rejected("malformed slide1.xml", &malformed_slide, true);
+    }
+
 }
