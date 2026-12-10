@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveAllOpenDocuments, type SaveAllResult } from "../../services/edService";
 import { devTrace } from "../../services/feDevLog";
+import { isImeComposing, registerCommand } from "../../services/commandRegistry";
 
 /**
- * 工作区级保存全部（REQ-ED-019 / ED-SAVE-ALL-01）。
- * ⌘S/Ctrl+S 在 Workbench 焦点范围内捕获：保存所有已打开且有未保存修改的文档标签；
- * 不切换 activeTab/activePath/loadSeq，不改变编辑器焦点。工具栏/状态栏保存按钮仍只保存活动文档。
+ * 工作区级保存全部（REQ-ED-019 / ED-SAVE-ALL-01 / SYS-IC-03）。
+ * 响应 CommandRegistry 的 `doc.save_all`（⌘⇧S / Ctrl+Shift+S 及原生 File → 保存全部菜单）：
+ * 保存所有已打开且有未保存修改的文档标签；不再 capture 独占 ⌘S，将单文档保存归还给活动编辑器。
  */
 /**
  * @GOV
@@ -76,18 +77,30 @@ export function WorkspaceSaveAll() {
     }
   }, [clearHideTimer]);
 
+  // SYS-IC-03：注册至 CommandRegistry 承接 Mod+Shift+S 与原生菜单 `doc.save_all`，
+  // 同时保留冒泡兜底（仅匹配 Mod+Shift+S，绝不拦截普通 Mod+S），卸载时精准注销。
   useEffect(() => {
+    const unregister = registerCommand({
+      id: "doc.save_all",
+      label: "保存全部",
+      category: "file",
+      shortcut: "Mod+Shift+S",
+      scope: "workbench",
+      allowInInput: true,
+      nativeMenu: true,
+      run: () => runSaveAll(),
+    });
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing) return;
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.defaultPrevented || event.repeat || isImeComposing(event)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || !event.shiftKey) return;
       if (event.code !== "KeyS" && event.key.toLowerCase() !== "s") return;
       event.preventDefault();
-      event.stopPropagation();
       void runSaveAll();
     };
-    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
+      unregister();
+      window.removeEventListener("keydown", onKeyDown);
       clearHideTimer();
     };
   }, [runSaveAll, clearHideTimer]);

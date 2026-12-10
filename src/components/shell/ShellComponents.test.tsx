@@ -2,7 +2,7 @@
 // covers: BR-SYS-DATA-013
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import defaultCapability from "../../../src-tauri/capabilities/default.json";
 import { App } from "../../shell/App";
 import { CloseConfirmDialog } from "./CloseConfirmDialog";
@@ -30,7 +30,13 @@ import {
   computeMenuPosition,
 } from "../ui";
 import { ShortcutHelpDialog } from "./ShortcutHelpDialog";
-import { registerCommand, resetCommandRegistryForTest } from "../../services/commandRegistry";
+import {
+  executeCommand,
+  formatShortcut,
+  installGlobalKeybindingDispatcher,
+  registerCommand,
+  resetCommandRegistryForTest,
+} from "../../services/commandRegistry";
 import { workspaceShell } from "../../store/workspaceShell";
 import { WorkspaceRemoveDialog } from "../ws/WorkspaceRemoveDialog";
 
@@ -595,6 +601,60 @@ describe("TabStrip · 标签右键（CTX-MENU-01）", () => {
     previewView.unmount();
   });
 
+  it("SYS-IC-03: 标签右键补齐关闭其他/关闭右侧/关闭全部已保存标签并显示快捷键列", () => {
+    tabsStore.openDoc("a.md");
+    tabsStore.openDoc("b.md");
+    tabsStore.openDoc("c.md");
+    edStore.loadDoc("b.md", "未保存内容", "new");
+    edStore.setTabState("b.md", "dirty");
+    const { container, unmount } = render(<TabStrip />);
+
+    // 右键第一个标签：触发「关闭全部已保存标签」只关闭干净标签 a.md / c.md，保留 dirty 的 b.md
+    const firstTab = container.querySelectorAll<HTMLElement>("[data-tab-id]")[0];
+    fireEvent.contextMenu(firstTab);
+    expect(screen.getByRole("menuitem", { name: "关闭标签" }).textContent).toContain(formatShortcut("Mod+W") ?? "W");
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "关闭全部已保存标签" }));
+    expect(tabsStore.getSnapshot().tabs.map((t) => t.path)).toEqual(["b.md"]);
+
+    // 再打开两个标签，验证「关闭右侧标签」与「关闭其他标签」
+    act(() => {
+      tabsStore.openDoc("d.md");
+      tabsStore.openDoc("e.md");
+    });
+    const tabsNow = container.querySelectorAll<HTMLElement>("[data-tab-id]");
+    fireEvent.contextMenu(tabsNow[1]); // d.md
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "关闭右侧标签" }));
+    expect(tabsStore.getSnapshot().tabs.map((t) => t.path)).toEqual(["b.md", "d.md"]);
+
+    const tabsAfterRight = container.querySelectorAll<HTMLElement>("[data-tab-id]");
+    fireEvent.contextMenu(tabsAfterRight[1]); // d.md
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "关闭其他标签" }));
+    expect(tabsStore.getSnapshot().tabs.map((t) => t.path)).toEqual(["d.md"]);
+    unmount();
+  });
+
+  it("SYS-IC-03: Mod+1..9 快捷键按序号切换标签，Mod+9 切至最后一个标签", () => {
+    resetCommandRegistryForTest();
+    tabsStore.openDoc("t1.md");
+    tabsStore.openDoc("t2.md");
+    tabsStore.openDoc("t3.md");
+    const stopDispatcher = installGlobalKeybindingDispatcher({ platform: "mac" });
+    const { unmount } = render(<TabStrip />);
+    try {
+      const [t1, t2, t3] = tabsStore.getSnapshot().tabs;
+      fireEvent.keyDown(window, { key: "1", metaKey: true });
+      expect(tabsStore.getSnapshot().activeTabId).toBe(t1.id);
+      fireEvent.keyDown(window, { key: "2", metaKey: true });
+      expect(tabsStore.getSnapshot().activeTabId).toBe(t2.id);
+      fireEvent.keyDown(window, { key: "9", metaKey: true });
+      expect(tabsStore.getSnapshot().activeTabId).toBe(t3.id);
+    } finally {
+      unmount();
+      stopDispatcher();
+      resetCommandRegistryForTest();
+    }
+  });
+
 });
 
 describe("ContextMenu 统一右键菜单（CTX-MENU-01）", () => {
@@ -777,28 +837,42 @@ describe("ContextMenu 统一右键菜单（CTX-MENU-01）", () => {
     }
   });
 });
-describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
+describe("WorkspaceSaveAll（REQ-ED-019 / SYS-IC-03 工作区级保存全部）", () => {
   beforeEach(() => {
+    resetCommandRegistryForTest();
     saveAllMock.saveAllOpenDocuments.mockReset();
     saveAllMock.saveAllOpenDocuments.mockResolvedValue({ saved: ["a.md"], failed: [], skipped: [] });
   });
 
-  it("⌘S 在窗口捕获阶段触发保存全部并显示结果", async () => {
-    render(<WorkspaceSaveAll />);
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
-    await waitFor(() => expect(saveAllMock.saveAllOpenDocuments).toHaveBeenCalledOnce());
-    expect(await screen.findByText("已保存 1 个文档")).toBeTruthy();
+  afterEach(() => {
+    resetCommandRegistryForTest();
   });
 
-  it("Ctrl+S 兼容非 macOS，Alt/Shift 与按键重复不触发", async () => {
+  it("⌘⇧S 与 doc.save_all 触发保存全部并显示结果，且不再捕获独占普通 ⌘S", async () => {
     render(<WorkspaceSaveAll />);
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
+    // 普通 ⌘S 不再被 WorkspaceSaveAll 劫持（归还活动编辑器单文档保存）
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+    expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(saveAllMock.saveAllOpenDocuments).toHaveBeenCalledOnce());
+    expect(await screen.findByText("已保存 1 个文档")).toBeTruthy();
+
+    saveAllMock.saveAllOpenDocuments.mockClear();
+    await executeCommand("doc.save_all");
+    expect(saveAllMock.saveAllOpenDocuments).toHaveBeenCalledOnce();
+  });
+
+  it("Ctrl+Shift+S 兼容非 macOS，Alt/重复/IME 组合态不触发", async () => {
+    render(<WorkspaceSaveAll />);
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(saveAllMock.saveAllOpenDocuments).toHaveBeenCalledOnce());
 
     saveAllMock.saveAllOpenDocuments.mockClear();
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, altKey: true });
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true });
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, repeat: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true, repeat: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true, isComposing: true });
     expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
   });
 
@@ -812,7 +886,7 @@ describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
     });
     try {
       render(<WorkspaceSaveAll />);
-      fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+      fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true });
       expect(await screen.findByText("已保存 1 个，1 个失败")).toBeTruthy();
       fireEvent.click(screen.getByText("查看失败文档"));
       expect(screen.getByText("b.md")).toBeTruthy();
@@ -837,10 +911,11 @@ describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
     }
   });
 
-  it("卸载后不再监听窗口快捷键", () => {
+  it("卸载后不再监听窗口快捷键并注销 doc.save_all", async () => {
     const { unmount } = render(<WorkspaceSaveAll />);
     unmount();
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true });
+    expect(await executeCommand("doc.save_all")).toBe(false);
     expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
   });
 });

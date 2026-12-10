@@ -13,6 +13,7 @@ import {
 } from "../../services/edSessionAdapter";
 import { wsStore } from "../../store/wsStore";
 import { makeDocReference } from "../../services/referencePayload";
+import { formatShortcut, registerCommands } from "../../services/commandRegistry";
 import { ContextMenu, type ContextMenuDef } from "./ContextMenu";
 import { PaneHideButton } from "./PaneHideButton";
 
@@ -70,6 +71,30 @@ export function TabStrip({ onHidePane }: { onHidePane?: () => void } = {}) {
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId]);
 
+  // SYS-IC-03：注册 Mod+1..9 数字切标签（Mod+9 切至最后一个标签）。
+  useEffect(() => {
+    const defs = Array.from({ length: 9 }, (_, index) => {
+      const digit = index + 1;
+      return {
+        id: `tab.switch.${digit}`,
+        label: digit === 9 ? "切换到最后一个标签" : `切换到第 ${digit} 个标签`,
+        category: "navigation" as const,
+        shortcut: `Mod+${digit}`,
+        scope: "workbench" as const,
+        when: () => tabsStore.getSnapshot().tabs.length > 0,
+        run: () => {
+          const currentTabs = tabsStore.getSnapshot().tabs;
+          if (currentTabs.length === 0) return;
+          const target = digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[index];
+          if (target) {
+            tabsStore.activate(target.id);
+          }
+        },
+      };
+    });
+    return registerCommands(defs);
+  }, []);
+
   // 无标签时仍保留 34px 灰色条：三栏顶部对齐，并承载窗口拖拽区（data-tauri-drag-region）。
 
   // 各文档标签按其会话独立投影有效态（互斥：external > pending_diff > 保存态），投影 edStore/deStore/外部宿主适配器。
@@ -124,29 +149,80 @@ export function TabStrip({ onHidePane }: { onHidePane?: () => void } = {}) {
     setDropBefore(undefined);
   };
 
-  // 标签右键（CTX-MENU-01）：关闭标签；actions 复用 tabsStore.close（视图层导航态）。
+  const isTabDirty = (target: OpenTab): boolean => {
+    if (target.kind !== "doc") return false;
+    return Boolean(
+      (sessions[target.path] && isDirtyTabState(sessions[target.path].tabState))
+      || isExternalSessionDirty(target.path),
+    );
+  };
+
+  // 标签右键（CTX-MENU-01 / SYS-IC-03）：补齐关闭其他/右侧/全部已保存标签与快捷键列。
   const onContextMenu = (event: React.MouseEvent, id: string) => {
     event.preventDefault();
     setCtxMenu({ x: event.clientX, y: event.clientY, tabId: id });
   };
   const ctxMenuItems: ContextMenuDef[] | null = ctxMenu
     ? (() => {
-        const tab = tabs.find((t) => t.id === ctxMenu.tabId);
+        const tabIndex = tabs.findIndex((t) => t.id === ctxMenu.tabId);
+        const tab = tabIndex >= 0 ? tabs[tabIndex] : undefined;
+        const otherTabs = tabs.filter((t) => t.id !== ctxMenu.tabId);
+        const rightTabs = tabIndex >= 0 ? tabs.slice(tabIndex + 1) : [];
+        const cleanTabs = tabs.filter((t) => !isTabDirty(t));
         const items: ContextMenuDef[] = [
-          { type: "item", id: "close", label: "关闭标签", onSelect: () => tabsStore.close(ctxMenu.tabId) },
-        ];
-        if (
-          tab?.kind === "doc"
-          && ((sessions[tab.path] && isDirtyTabState(sessions[tab.path].tabState)) || isExternalSessionDirty(tab.path))
-        ) {
-          const targetPath = tab.path;
-          items.push({
+          {
             type: "item",
-            id: "discard-dirty",
-            label: "放弃未保存修改",
-            danger: true,
-            onSelect: () => void discardDocumentSession(targetPath),
-          });
+            id: "close",
+            label: "关闭标签",
+            shortcut: formatShortcut("Mod+W"),
+            onSelect: () => tabsStore.close(ctxMenu.tabId),
+          },
+          {
+            type: "item",
+            id: "close-others",
+            label: "关闭其他标签",
+            disabled: otherTabs.length === 0,
+            onSelect: () => {
+              for (const other of otherTabs) {
+                tabsStore.close(other.id);
+              }
+            },
+          },
+          {
+            type: "item",
+            id: "close-right",
+            label: "关闭右侧标签",
+            disabled: rightTabs.length === 0,
+            onSelect: () => {
+              for (const right of rightTabs) {
+                tabsStore.close(right.id);
+              }
+            },
+          },
+          {
+            type: "item",
+            id: "close-clean",
+            label: "关闭全部已保存标签",
+            disabled: cleanTabs.length === 0,
+            onSelect: () => {
+              for (const clean of cleanTabs) {
+                tabsStore.close(clean.id);
+              }
+            },
+          },
+        ];
+        if (tab && isTabDirty(tab)) {
+          const targetPath = tab.path;
+          items.push(
+            { type: "separator", id: "sep-discard-dirty" },
+            {
+              type: "item",
+              id: "discard-dirty",
+              label: "放弃未保存修改",
+              danger: true,
+              onSelect: () => void discardDocumentSession(targetPath),
+            },
+          );
         }
         if (tab?.kind === "preview" && isNativeDraftablePreview(tab.path)) {
           const draftPath = nativeDraftPath(tab.path);
