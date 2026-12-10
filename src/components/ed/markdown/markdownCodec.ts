@@ -13,7 +13,8 @@ export type MarkdownSupportReason =
   | "footnote"
   | "admonition"
   | "embedded_html";
-// 公式不进入源码保护：`$...$` / `$$...$$` 由 Markdown 方言按纯文本保留，不在富文本层渲染 MathNode。
+// 公式不进入源码保护：`$...$` / `$$...$$` 由下方 Math 透传占位规则在解析/序列化两侧逐字保留
+// （公式内字符不做 Markdown 转义），不在富文本层渲染 MathNode。
 
 export type MarkdownParseResult =
   | { ok: true; json: JSONContent; html: string; contentFormat: "html"; sourceProtected: false }
@@ -73,9 +74,67 @@ function markdownManager(): MarkdownManager {
   return manager;
 }
 
+/**
+ * Math 透传占位：解析/序列化两侧对 `$$...$$`（可跨行）与 `$...$`（单行、未转义、首尾非空白）
+ * 做同构替换，使 `@tiptap/markdown` 的文本节点路径永远看不到公式内字符，从而既不转义也不吞掉
+ * `\,` / `\{` 等 LaTeX 转义；编辑器内显示的仍是公式原文。
+ */
+const MATH_SPAN_RE = /(?<!\\)\$\$([\s\S]+?)\$\$|(?<![\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$(?!\$)/g;
+const MATH_TOKEN_OPEN = "\uE000";
+const MATH_TOKEN_CLOSE = "\uE001";
+const MATH_TOKEN_RE = /\uE000M(\d+)\uE001/g;
+
+interface ProtectedMath {
+  text: string;
+  math: string[];
+}
+
+function mathToken(index: number): string {
+  return `${MATH_TOKEN_OPEN}M${index}${MATH_TOKEN_CLOSE}`;
+}
+
+function protectMathInText(text: string, math: string[]): string {
+  return text.replace(MATH_SPAN_RE, (raw) => mathToken(math.push(raw) - 1));
+}
+
+function protectMathSpans(source: string): ProtectedMath {
+  const math: string[] = [];
+  return { text: protectMathInText(source, math), math };
+}
+
+function restoreMathText(text: string, math: readonly string[]): string {
+  if (!math.length || !text.includes(MATH_TOKEN_OPEN)) return text;
+  return text.replace(MATH_TOKEN_RE, (whole, index: string) => math[Number(index)] ?? whole);
+}
+
+function restoreMathInJson(node: JSONContent, math: readonly string[]): JSONContent {
+  if (!math.length) return node;
+  const next: JSONContent = { ...node };
+  if (typeof next.text === "string") next.text = restoreMathText(next.text, math);
+  if (next.content) next.content = next.content.map((child) => restoreMathInJson(child, math));
+  return next;
+}
+
+function protectMathInJson(node: JSONContent, math: string[]): JSONContent {
+  const next: JSONContent = { ...node };
+  if (typeof next.text === "string") next.text = protectMathInText(next.text, math);
+  if (next.content) next.content = next.content.map((child) => protectMathInJson(child, math));
+  return next;
+}
+
+function collectMathInText(text: string, out: string[]): void {
+  for (const match of text.matchAll(MATH_SPAN_RE)) out.push(match[0]);
+}
+
+function collectMathInJson(node: JSONContent, out: string[]): void {
+  if (typeof node.text === "string") collectMathInText(node.text, out);
+  node.content?.forEach((child) => collectMathInJson(child, out));
+}
+
 /** Promote only a standalone, top-level marked link. */
 function parseMarkdownModel(markdown: string): JSONContent {
-  const doc = markdownManager().parse(markdown);
+  const { text: protectedMarkdown, math } = protectMathSpans(markdown);
+  const doc = restoreMathInJson(markdownManager().parse(protectedMarkdown), math);
   return { ...doc, content: doc.content?.map(node => {
     const text = node.content?.[0];
     const mark = text?.marks?.[0];
@@ -120,7 +179,7 @@ export function inspectMarkdownSource(markdown: string): MarkdownSupportReason[]
   // Front matter 已支持：提取后只读保留，不拒绝
   if (/<!--[\s\S]*?-->/.test(prose)) reasons.add("comment");
   if (/^\[\^[^\]]+\]:|\[\^[^\]]+\]/m.test(prose)) reasons.add("footnote");
-  // 数学公式已支持：`$$` 块公式和 `$` 行内公式作为文本保留，不拒绝
+  // 数学公式已支持：`$$` 块公式与 `$` 行内公式由 Math 透传占位规则逐字保留，不进入源码保护
   if (/^\s*:::/m.test(prose)) reasons.add("admonition");
   if (/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/.test(prose)) reasons.add("embedded_html");
   return [...reasons];
@@ -379,7 +438,18 @@ export function serializeMarkdownDocument(
     ? json.attrs.markdownTrailingNewline
     : (options.trailingNewline ?? false);
   try {
-    const markdown = markdownManager().serialize(lowerEmbeddedComponents(serializeJson));
+    // 序列化前把文本节点里的公式替换为占位符，输出后再逐字还原，避免 `\` / `_` 被 Markdown 转义。
+    const math: string[] = [];
+    const protectedJson = protectMathInJson(lowerEmbeddedComponents(serializeJson), math);
+    const markdown = restoreMathText(markdownManager().serialize(protectedJson), math);
+    // 数学公式逐字等价守卫：源 JSON 与最终 Markdown 中的公式数组必须完全一致，杜绝转义换形后静默写盘。
+    const sourceMath: string[] = [];
+    collectMathInJson(serializeJson, sourceMath);
+    const outputMath: string[] = [];
+    collectMathInText(markdown, outputMath);
+    if (JSON.stringify(sourceMath) !== JSON.stringify(outputMath)) {
+      return { ok: false, code: "ED_MARKDOWN_ROUNDTRIP_FAILED", message: "数学公式原文在往返中发生变化，已阻止写盘" };
+    }
     const reparsed = parseMarkdownModel(markdown);
     const normalized = normalizeMarkdownSemantic(serializeJson);
     if (JSON.stringify(normalized) !== JSON.stringify(normalizeMarkdownSemantic(reparsed))) {

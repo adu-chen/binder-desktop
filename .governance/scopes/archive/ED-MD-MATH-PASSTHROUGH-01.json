@@ -1,0 +1,37 @@
+{
+  "id": "ED-MD-MATH-PASSTHROUGH-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单「指令 B · 发往 ED-DOCX 工作组（修复 DEF-R2-P1-02）」，明确方案 1 为推荐项并要求二选一收口。",
+  "issue_trace": ".governance/issues/ED-MD-MATH-PASSTHROUGH-01.md",
+  "scope_reason": "修复 Markdown Codec 对 $...$ / $$...$$ 的双重转义破坏：解析/序列化双向占位透传 + 公式逐字等价守卫 + 回归用例；同步 ED 测试文件基线。",
+  "allowed_files": [
+    ".governance/issues/ED-MD-MATH-PASSTHROUGH-01.md",
+    ".governance/scopes/ED-MD-MATH-PASSTHROUGH-01.json",
+    ".governance/active_scope.json",
+    ".governance/test-governance.json",
+    "src/components/ed/markdown/markdownCodec.ts",
+    "src/components/ed/markdown/markdownCodec.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "src/components/ag/**",
+    "src-tauri/**",
+    "cloud/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-*"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "governance:audit 交付时仍红：114 个改动文件中 15 个为 ENT/GW/PPTX/ED-HTML 他组在飞文件（含命中他 Scope forbidden），不在本单 Scope；本单文件均已归属。",
+    "测试治理基线同步：新增 markdownCodec.test.ts 使 ED 文件 30→31、用例 677→685，test-governance.json 与 test_governance.test.mjs 仅登记新资产，未放宽产品断言。",
+    "透传边界：紧邻公式 `$a$$b$`、`\\$` 转义与被手工样式拆分的公式按普通文本处理（不产生静默破坏）。"
+  ],
+  "_archived_at": "2026-12-10T20:44:37Z"
+}

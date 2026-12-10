@@ -350,10 +350,10 @@
         "SYS",
         "PRV"
       ],
-      "baseline_frontend_test_files": 30,
-      "target_frontend_test_files": 30,
+      "baseline_frontend_test_files": 31,
+      "target_frontend_test_files": 31,
       "requires_rust_on_related": true,
-      "frontend_test_budget_note": "DOCX 2.0/xlsxEngine/docxEngine/sheet 画布等 ED 域能力新增测试资产，预算 26→30"
+      "frontend_test_budget_note": "DOCX 2.0/xlsxEngine/docxEngine/sheet 画布等 ED 域能力新增测试资产，预算 26→30；2026-12-10 ED-MD-MATH-PASSTHROUGH-01 新增 markdownCodec.test.ts（DEF-R2-P1-02 公式透传回归），预算 30→31"
     },
     {
       "code": "DE",
