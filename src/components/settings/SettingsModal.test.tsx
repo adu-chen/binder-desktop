@@ -13,6 +13,8 @@ import {
   normalizePortalBaseUrl,
 } from "../../services/acctPortal";
 import { SettingsModal } from "./SettingsModal";
+import { APP_VERSION } from "./SettingsPlaceholders";
+import { registerCommands } from "../../services/commandRegistry";
 import { getFocusableElements } from "../ui/focusTrap";
 
 afterEach(cleanup);
@@ -77,15 +79,33 @@ describe("SettingsModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /账户与用户管理/ }));
     expect(screen.getByRole("heading", { name: "账户与用户管理" })).toBeTruthy();
-    expect(screen.getByText("团队与组织成员管理")).toBeTruthy();
+    // ACCT-CLEAN-01：账户页不得保留“后续版本/规划中”前瞻占位卡片。
+    expect(screen.queryByText("团队与组织成员管理")).toBeNull();
+    expect(screen.queryByText("后续版本")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /订阅与配额/ }));
     expect(await screen.findByText("登录后可查看当前套餐与真实用量。")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "快捷键" }));
-    const search = screen.getByLabelText("搜索快捷键");
-    fireEvent.change(search, { target: { value: "撤销" } });
-    expect(screen.getByText(/撤销上一步/)).toBeTruthy();
+    const disposeCmds = registerCommands([
+      { id: "test.edit.undo", label: "撤销", category: "edit", shortcut: "Mod+Z", execute: () => {} },
+      { id: "test.file.save", label: "保存文档", category: "file", shortcut: "Mod+S", execute: () => {} },
+    ]);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "快捷键" }));
+      const search = screen.getByLabelText("搜索快捷键");
+      fireEvent.change(search, { target: { value: "撤销" } });
+      expect(screen.getByText("撤销")).toBeTruthy();
+      expect(screen.queryByText("保存文档")).toBeNull();
+    } finally {
+      disposeCmds();
+    }
+
+    // SYS-CLEAN-01：设置中心无占位预览/规划中/冲突版本号，版本号统一同步自 package.json。
+    expect(screen.queryByText("占位预览")).toBeNull();
+    expect(screen.queryByText("规划中")).toBeNull();
+    expect(screen.queryByText(/v0\.2\.0/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "隐私与关于" }));
+    expect(screen.getAllByText(APP_VERSION).length).toBe(2);
 
     // A2：Portal Base URL 只允许 https / 本地 http，非法协议回落默认。
     expect(normalizePortalBaseUrl("https://binder.dev/account/")).toBe(DEFAULT_ACCOUNT_PORTAL_BASE_URL);
@@ -114,7 +134,7 @@ describe("SettingsModal", () => {
     const view = render(<SettingsModal onClose={onClose} />);
 
     const navSearch = screen.getByLabelText("搜索设置项");
-    fireEvent.change(navSearch, { target: { value: "团队" } });
+    fireEvent.change(navSearch, { target: { value: "登录" } });
     expect(screen.getByRole("button", { name: /账户与用户管理/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "快捷键" })).toBeNull();
 

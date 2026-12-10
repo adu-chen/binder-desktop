@@ -208,16 +208,6 @@ export function AccountSettingsView() {
           </form>
         )}
       </SettingCard>
-
-      <SettingCard
-        title="团队与组织成员管理"
-        description="团队版成员邀请、角色权限与审计策略在后续版本开放。"
-        badge="后续版本"
-      >
-        <span className="settings-row-hint">
-          团队空间、成员权限与共享策略尚未落地；当前不展示不可用的假操作入口。
-        </span>
-      </SettingCard>
     </div>
   );
 }

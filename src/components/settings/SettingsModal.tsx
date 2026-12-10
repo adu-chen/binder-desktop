@@ -4,8 +4,7 @@ import { Dialog } from "../ui/Dialog";
 import { AccountSettingsView } from "./AccountSettingsView";
 import { BillingSettingsView } from "./BillingSettingsView";
 import {
-  AgentRulesSettingsView,
-  EditorPrefsSettingsView,
+  APP_VERSION,
   GeneralAppearanceSettingsView,
   ShortcutsSettingsView,
   WorkspaceSystemSettingsView,
@@ -15,9 +14,7 @@ export type SettingsTabId =
   | "account"
   | "billing"
   | "models"
-  | "agent"
   | "general"
-  | "editor"
   | "shortcuts"
   | "system";
 
@@ -27,7 +24,6 @@ interface SettingsNavItem {
   label: string;
   description: string;
   keywords: string;
-  live?: boolean;
   icon: ReactNode;
 }
 
@@ -36,9 +32,8 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     id: "account",
     group: "账户与权益",
     label: "账户与用户管理",
-    description: "管理个人资料、登录态、多端设备以及团队组织成员与权限。",
-    keywords: "账户 用户 资料 登录 退出 设备 团队 成员 权限 account user",
-    live: true,
+    description: "管理个人资料、登录态与多端设备安全。",
+    keywords: "账户 用户 资料 登录 退出 设备 安全 门户 account user",
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="8" cy="5.2" r="2.7" stroke="currentColor" strokeWidth="1.4" />
@@ -50,9 +45,8 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     id: "billing",
     group: "账户与权益",
     label: "订阅与配额",
-    description: "查看当前套餐、本月预设模型调用额度、账单历史与兑换码。",
+    description: "查看当前套餐、本月预设模型调用额度与官网账单入口。",
     keywords: "订阅 配额 套餐 账单 发票 升级 billing plan quota",
-    live: true,
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <rect x="2" y="3.5" width="12" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.4" />
@@ -64,9 +58,8 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     id: "models",
     group: "AI 与协作",
     label: "模型与密钥",
-    description: "管理云端预设模型、BYOK 自定义模型、Provider API 密钥及四类能力模型偏好。",
+    description: "管理云端预设模型、BYOK 自定义模型、Provider API 密钥及能力模型偏好。",
     keywords: "模型 密钥 byok api key provider deepseek openai anthropic gemini model",
-    live: true,
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path d="M8 2.2l5 2.8v6l-5 2.8-5-2.8V5l5-2.8z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
@@ -75,24 +68,11 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     ),
   },
   {
-    id: "agent",
-    group: "AI 与协作",
-    label: "Agent 与规则",
-    description: "配置辅助续写、Diff 审阅边界、全局写作偏好指令与外部能力扩展。",
-    keywords: "agent 续写 diff 审阅 规则 system prompt mcp 工具 权限",
-    icon: (
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M8 2.3l1.3 3.4 3.4 1.3-3.4 1.3L8 11.7 6.7 8.3 3.3 7l3.4-1.3L8 2.3z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
-        <path d="M12.2 11.2l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5.5-1.3z" fill="currentColor" />
-      </svg>
-    ),
-  },
-  {
     id: "general",
     group: "工作台与编辑",
     label: "通用与外观",
-    description: "调整界面主题、语言、字号缩放及应用启动恢复行为。",
-    keywords: "通用 外观 主题 深色 浅色 语言 字体 缩放 启动 general theme",
+    description: "自定义 Binder 工作台的界面主题与纸张观感。",
+    keywords: "通用 外观 主题 深色 浅色 暖纸 墨夜 general theme",
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="8" cy="8" r="2.4" stroke="currentColor" strokeWidth="1.4" />
@@ -101,23 +81,10 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     ),
   },
   {
-    id: "editor",
-    group: "工作台与编辑",
-    label: "编辑器偏好",
-    description: "设置自动保存策略及 DOCX / PPTX / XLSX 多格式默认视图选项。",
-    keywords: "编辑器 自动保存 docx pptx xlsx 标尺 网格线 公式栏 editor",
-    icon: (
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M3 3h7l3 3v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-        <path d="M5 8h6M5 10.8h4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
     id: "shortcuts",
     group: "工作台与编辑",
     label: "快捷键",
-    description: "浏览全局、文档编辑与 Agent 协同快捷键，后续支持自定义改键。",
+    description: "浏览当前工作台已注册的全局、编辑与视图快捷键。",
     keywords: "快捷键 热键 键盘 shortcut keybinding",
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -129,9 +96,9 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
   {
     id: "system",
     group: "工作区与系统",
-    label: "工作区与关于",
-    description: "管理默认工作区目录、本地缓存清理、诊断日志导出与软件更新。",
-    keywords: "工作区 缓存 日志 隐私 更新 版本 关于 workspace system about",
+    label: "隐私与关于",
+    description: "管理匿名诊断遥测偏好与查看当前版本信息。",
+    keywords: "系统 隐私 遥测 诊断 版本 关于 system privacy telemetry about",
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path d="M2.2 4.5a1 1 0 0 1 1-1h3l1.4 1.6h5.2a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1V4.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
@@ -178,12 +145,8 @@ export function SettingsModal({
         return <BillingSettingsView onNavigateToAccount={() => setActiveTab("account")} />;
       case "models":
         return <ModelConfig onClose={onClose} embedded />;
-      case "agent":
-        return <AgentRulesSettingsView />;
       case "general":
         return <GeneralAppearanceSettingsView />;
-      case "editor":
-        return <EditorPrefsSettingsView />;
       case "shortcuts":
         return <ShortcutsSettingsView />;
       case "system":
@@ -239,13 +202,6 @@ export function SettingsModal({
                         >
                           <span className="settings-nav-ico">{item.icon}</span>
                           <span className="settings-nav-lbl">{item.label}</span>
-                          {item.live && (
-                            <span
-                              className="settings-live-dot"
-                              title="已接入真实配置"
-                              aria-label="已接入"
-                            />
-                          )}
                         </button>
                       );
                     })}
@@ -257,7 +213,7 @@ export function SettingsModal({
 
           <div className="settings-nav-foot">
             <span>Binder Desktop</span>
-            <span className="settings-mono">v0.2.0</span>
+            <span className="settings-mono">{APP_VERSION}</span>
           </div>
         </aside>
 
@@ -266,7 +222,6 @@ export function SettingsModal({
             <div className="settings-main-titles">
               <div className="settings-main-title-row">
                 <h2 className="settings-main-title">{activeMeta.label}</h2>
-                {!activeMeta.live && <span className="settings-pill">占位预览</span>}
               </div>
               <p className="settings-main-desc">{activeMeta.description}</p>
             </div>

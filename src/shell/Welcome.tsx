@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useWorkspaceShell, type WorkspaceRefView } from "../store/workspaceShell";
+import { acctStore, useAcctStore } from "../store/acctStore";
 import {
   openWorkspace,
   loadRecentWorkspaces,
@@ -7,6 +8,7 @@ import {
 } from "../services/workspaceService";
 import { AppTitleBar } from "../components/shell/AppTitleBar";
 import { BinderWordmark } from "../components/brand/BinderWordmark";
+import { SettingsModal } from "../components/settings/SettingsModal";
 import { WorkspaceRemoveDialog } from "../components/ws/WorkspaceRemoveDialog";
 
 /**
@@ -25,12 +27,17 @@ import { WorkspaceRemoveDialog } from "../components/ws/WorkspaceRemoveDialog";
  */
 export function Welcome() {
   const { recent, recentStatus, recentError, notice } = useWorkspaceShell();
+  const { status: authStatus } = useAcctStore();
 
   const [removeTarget, setRemoveTarget] = useState<WorkspaceRefView | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => {
     void loadRecentWorkspaces();
+    void acctStore.refreshAuthStatus();
   }, []);
+
+  const authenticated = authStatus?.authenticated === true;
 
   return (
     <div className="welcome-shell">
@@ -43,8 +50,12 @@ export function Welcome() {
 
         <div className="actions">
           <button onClick={() => void openWorkspace()}>打开 / 新建 workspace</button>
-          <button className="ghost" disabled>
-            登录（AI 功能）
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setAccountOpen(true)}
+          >
+            {authenticated ? `账号：${authStatus?.account ?? "已登录"}` : "登录（AI 功能）"}
           </button>
         </div>
 
@@ -85,6 +96,10 @@ export function Welcome() {
         </section>
 
       </main>
+
+      {accountOpen && (
+        <SettingsModal initialTab="account" onClose={() => setAccountOpen(false)} />
+      )}
 
       {removeTarget && (
         <WorkspaceRemoveDialog key={removeTarget.workspaceId} workspace={removeTarget} onClose={() => setRemoveTarget(null)} />

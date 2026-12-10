@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "SYS-CLEAN-01",
+  "scope_id": "SYS-CLEAN-01",
+  "task_id": "SYS-CLEAN-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 用户指令「推进sys组工作」及解除并行 WS-CLEAN-01 的 ownership 阻断：合并收纳 ACCT-CLEAN-01 对 AccountSettingsView.tsx 的 10 行去占位改动。",
+  "scope_reason": "清理设置中心占位预览页签/假开关/硬编码过时快捷键/冲突版本号/死导出，合并收纳 ACCT-CLEAN-01 移除账户页「后续版本」说明卡片，并将 Welcome 登录按钮接入真实账户弹窗。",
+  "issue_trace": ".governance/issues/SYS-CLEAN-01.md",
+  "allowed_files": [
+    ".governance/scopes/SYS-CLEAN-01.json",
+    ".governance/issues/SYS-CLEAN-01.md",
+    "src/components/settings/SettingsModal.tsx",
+    "src/components/settings/SettingsPlaceholders.tsx",
+    "src/components/settings/AccountSettingsView.tsx",
+    "src/components/settings/SettingsModal.test.tsx",
+    "src/shell/Welcome.tsx"
+  ],
+  "forbidden_files": [
+    "src/components/ws/**",
+    "src/components/ed/**",
+    "src/components/ag/**",
+    "src/components/de/**",
+    "src/components/prv/**",
+    "src-tauri/**",
+    "scripts/test_governance.test.mjs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}
