@@ -24,6 +24,7 @@ const FORBIDDEN_DIST_TOKENS = [
   '__bdocxBench',
   '__bdocxTiming',
   'runLoadBench',
+  '__BINDER_E2E_',
 ];
 
 const FORBIDDEN_CSP_TOKENS = [

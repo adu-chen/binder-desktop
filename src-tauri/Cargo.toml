@@ -14,6 +14,9 @@ default = []
 # 隔离压测特征（BR-AG-OBS-002）：默认关闭，仅用于非签名本地/CI Release 性能基准压测开启无正文 Track A (trace.jsonl)；
 # Track B (model-io.jsonl) 仍编译期死锁 debug_assertions/test；正式签名 DMG 禁止携带本特征。
 eval-trace = []
+# E2E 测试隔离特征：仅用于本地/CI 非签名 E2E 测试构建，开启 BINDER_DATA_DIR 覆盖等测试钩子；
+# 正式签名 DMG 禁止携带本特征。
+e2e-harness = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

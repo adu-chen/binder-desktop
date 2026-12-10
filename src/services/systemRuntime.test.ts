@@ -82,6 +82,7 @@ import {
   executeOffscreenRenderRequest,
   stripScriptsFromHtml,
 } from "../offscreen/OffscreenRendererApp";
+import { installE2eHarnessProbe } from "./e2eProbe";
 import {
   FORMAT_SPECS,
   getFormatSpec,
@@ -2784,3 +2785,58 @@ describe("SYS-IC-01: CommandRegistry、快捷键分发、全局右键兜底与�
   });
 });
 }
+
+describe("SYS-E2E-PREP-01: e2eProbe", () => {
+  afterEach(() => {
+    const host = globalThis as { __BINDER_E2E_PROBE_UNINSTALL__?: () => void };
+    host.__BINDER_E2E_PROBE_UNINSTALL__?.();
+  });
+
+  it("captures securitypolicyviolation, error, and unhandledrejection events and clears them", () => {
+    const probe = installE2eHarnessProbe();
+    expect(probe.installed).toBe(true);
+
+    const cspEvent = new Event("securitypolicyviolation") as SecurityPolicyViolationEvent & {
+      violatedDirective: string;
+      effectiveDirective: string;
+      blockedURI: string;
+      sourceFile: string;
+      lineNumber: number;
+    };
+    Object.assign(cspEvent, {
+      violatedDirective: "script-src",
+      effectiveDirective: "script-src",
+      blockedURI: "inline",
+      sourceFile: "index.html",
+      lineNumber: 12,
+    });
+    window.dispatchEvent(cspEvent);
+
+    const errEvent = new ErrorEvent("error", {
+      message: "boom",
+      filename: "app.js",
+      lineno: 7,
+      colno: 3,
+    });
+    window.dispatchEvent(errEvent);
+
+    const rejEvent = new Event("unhandledrejection") as PromiseRejectionEvent & { reason: unknown };
+    Object.assign(rejEvent, { reason: new Error("async-fail") });
+    window.dispatchEvent(rejEvent);
+
+    expect(probe.cspViolations).toHaveLength(1);
+    expect(probe.cspViolations[0]).toMatchObject({
+      violatedDirective: "script-src",
+      blockedURI: "inline",
+    });
+    expect(probe.errors).toHaveLength(1);
+    expect(probe.errors[0]).toMatchObject({ message: "boom", filename: "app.js" });
+    expect(probe.rejections).toHaveLength(1);
+    expect(probe.rejections[0].reason).toContain("async-fail");
+
+    probe.clear();
+    expect(probe.cspViolations).toHaveLength(0);
+    expect(probe.errors).toHaveLength(0);
+    expect(probe.rejections).toHaveLength(0);
+  });
+});

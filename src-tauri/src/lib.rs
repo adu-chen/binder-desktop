@@ -829,7 +829,14 @@ pub fn run() {
                     .map_err(std::io::Error::other)?;
             }
             // workspace.db 与 doc-runtime 落应用数据目录（控制态与运行期工作目录，非用户正文；承 BR-SYS-PERSIST-001）。
-            let data_dir = app.path().app_data_dir()?;
+            let data_dir = resolve_app_data_dir(&app.handle())?;
+            #[cfg(any(debug_assertions, feature = "e2e-harness"))]
+            if std::env::var("BINDER_ACCT_STORE")
+                .map(|v| v.eq_ignore_ascii_case("memory"))
+                .unwrap_or(false)
+            {
+                eprintln!("[e2e-harness] ACCT secret store isolated to memory");
+            }
             std::fs::create_dir_all(&data_dir)?;
             doc::init_runtime_root(&data_dir.join("doc-runtime"));
             let conn = db::open_and_migrate(&data_dir.join("workspace.db"))?;
@@ -965,4 +972,75 @@ pub fn run() {
                 }
             }
         });
+}
+
+fn resolve_data_dir_with_override(
+    default_dir: std::path::PathBuf,
+    override_env: Option<&str>,
+    allow_override: bool,
+) -> (std::path::PathBuf, bool) {
+    if allow_override {
+        if let Some(raw) = override_env {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return (std::path::PathBuf::from(trimmed), true);
+            }
+        }
+    }
+    (default_dir, false)
+}
+
+fn resolve_app_data_dir<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> tauri::Result<std::path::PathBuf> {
+    let default_dir = app.path().app_data_dir()?;
+    let override_env = std::env::var("BINDER_DATA_DIR").ok();
+    let allow_override = cfg!(any(debug_assertions, feature = "e2e-harness"));
+    let (resolved, overridden) = resolve_data_dir_with_override(
+        default_dir,
+        override_env.as_deref(),
+        allow_override,
+    );
+    if overridden {
+        eprintln!(
+            "[e2e-harness] using isolated BINDER_DATA_DIR={}",
+            resolved.display()
+        );
+    }
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_data_dir_with_override;
+    use std::path::PathBuf;
+
+    #[test]
+    fn resolve_data_dir_respects_override_only_when_allowed() {
+        let default_dir = PathBuf::from("/Users/test/Library/Application Support/com.binder.app");
+        assert_eq!(
+            resolve_data_dir_with_override(
+                default_dir.clone(),
+                Some(" /tmp/binder-e2e-data "),
+                true,
+            ),
+            (PathBuf::from("/tmp/binder-e2e-data"), true)
+        );
+        assert_eq!(
+            resolve_data_dir_with_override(default_dir.clone(), Some("   "), true),
+            (default_dir.clone(), false)
+        );
+        assert_eq!(
+            resolve_data_dir_with_override(default_dir.clone(), None, true),
+            (default_dir.clone(), false)
+        );
+        assert_eq!(
+            resolve_data_dir_with_override(
+                default_dir.clone(),
+                Some("/tmp/binder-e2e-data"),
+                false,
+            ),
+            (default_dir, false)
+        );
+    }
 }

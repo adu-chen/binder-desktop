@@ -224,6 +224,7 @@
         "src/services/commandRegistry*",
         "src/services/uiInteractionLock*",
         "src/services/binderEvents*",
+        "src/services/e2eProbe*",
         "src/store/closeStore*",
         "src/store/layoutStore*",
         "src/store/tabsStore*",

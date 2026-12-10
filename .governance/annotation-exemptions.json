@@ -451,6 +451,16 @@
       "owner": "SYS",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"
+    },
+    {
+      "file": "src/services/e2eProbe.ts",
+      "symbol": "installE2eHarnessProbe",
+      "reason": "仅在 VITE_E2E_HARNESS=1 时动态加载的测试探针，不进入生产包与 ADUS 主链",
+      "basis": "测试隔离探针（非生产业务链）",
+      "evidence": "dynamic-import-only-under-VITE_E2E_HARNESS; zero-production-bundle-inclusion",
+      "owner": "SYS",
+      "approved_by": "SYS-E2E-PREP-01",
+      "review_by": "2027-03-09"
     }
   ]
 }

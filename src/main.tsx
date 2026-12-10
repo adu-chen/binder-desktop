@@ -3,6 +3,10 @@ import ReactDOM from "react-dom/client";
 import "katex/dist/katex.min.css";
 import "./styles.css";
 
+if (import.meta.env.VITE_E2E_HARNESS === "1") {
+  void import("./services/e2eProbe").then((m) => m.installE2eHarnessProbe());
+}
+
 const windowMode =
   typeof window !== "undefined"
     ? new URLSearchParams(window.location.search).get("mode")

@@ -232,11 +232,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.SYS.frontend_owned).toBe(8); // 2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx（BR-SYS-DATA-017）；此前新增 SettingsPlaceholders.test.tsx、themeStore.test.ts、binderEvents.test.ts
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(137); // 2026-12-10：SYS-IC-05 新增原生菜单合并同步/只读选区右键/滚动穿透/命令面板切标签/浮窗 tab.close 用例 +5（132→137）；SYS-IC-04 新增 IME 守卫/右键焦点/CommandPalette 用例 +3（129→132）；SYS-IC-03 新增 TabStrip 右键与 Mod+1..9 用例 +2（127→129）；SYS-IC-W1 新增 CommandRegistry/右键菜单/浮窗菜单命令用例 +6（121→127）；2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx +5（116→121）；此前 +2 设置页渲染、+1 themeStore、+2 binderEvents；2026-12-07：AG-EMB-01 +6（96→102）；Wave 6 +1；Wave 5 +3。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(138); // 2026-12-10：SYS-E2E-PREP-01 新增 e2eProbe 探针捕获与清理用例 +1（137→138）；SYS-IC-05 新增原生菜单合并同步/只读选区右键/滚动穿透/命令面板切标签/浮窗 tab.close 用例 +5（132→137）；SYS-IC-04 新增 IME 守卫/右键焦点/CommandPalette 用例 +3（129→132）；SYS-IC-03 新增 TabStrip 右键与 Mod+1..9 用例 +2（127→129）；SYS-IC-W1 新增 CommandRegistry/右键菜单/浮窗菜单命令用例 +6（121→127）；2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx +5（116→121）；此前 +2 设置页渲染、+1 themeStore、+2 binderEvents；2026-12-07：AG-EMB-01 +6（96→102）；Wave 6 +1；Wave 5 +3。
     expect(inventory.modules.WS.frontend_owned).toBe(3); // 2026-12-09：L0-2 新增 workspaceService.switch.test.ts（BR-WS-STATE-010 覆盖）
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(68); // 2026-12-10：WS-CLEAN-01 工作区移除真实接线 +3（65→68）；WS-IC-04 文件树三面右键菜单 +4（61→65）；2026-12-09：+2 工作区切换事务用例（BR-WS-STATE-010）；2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(70); // 2026-12-10：SYS-E2E-PREP-01 新增 E2E 目录选择器旁路与非 E2E 回退用例 +2（68→70）；WS-CLEAN-01 工作区移除真实接线 +3（65→68）；WS-IC-04 文件树三面右键菜单 +4（61→65）；2026-12-09：+2 工作区切换事务用例（BR-WS-STATE-010）；2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')

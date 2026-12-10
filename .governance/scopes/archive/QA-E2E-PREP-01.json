@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-PREP-01",
+  "scope_id": "QA-E2E-PREP-01",
+  "task_id": "QA-E2E-PREP-01",
+  "task_type": "TEST_ONLY",
+  "owner_module": "CORE",
+  "status": "COMPLETED",
+  "governance_phase": "CLOSED",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 QA-E2E-PREP-01：标准多格式语料库与 E2E 编排脚手架；约束为只读业务代码、仅新增测试目录与脚手架脚本，验收含 generate_corpus、gateway_harness 自检与 governance:audit。",
+  "scope_reason": "TEST_ONLY：新增 tests/e2e 标准目录、确定性 9 格式语料生成器与 cloud/dev-gateway 进程编排器；不改业务代码、控制文档与测试治理注册表。登记并行 Scope 以声明 tests/e2e/** 归属，避免与并行 SYS-E2E-PREP-01 的 forbidden_files 冲突。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-PREP-01.json",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "closed_at": "2026-12-10"
+}

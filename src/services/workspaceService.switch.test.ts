@@ -40,7 +40,8 @@ vi.mock("../store/tabsStore", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
-import { switchWorkspace } from "./workspaceService";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openWorkspace, switchWorkspace } from "./workspaceService";
 
 // covers: BR-WS-STATE-010
 describe("工作区切换事务", () => {
@@ -48,6 +49,9 @@ describe("工作区切换事务", () => {
     callCommand.mockReset();
     projectActive.mockReset();
     setNotice.mockReset();
+    vi.mocked(open).mockReset();
+    vi.unstubAllEnvs();
+    delete (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: unknown }).__BINDER_E2E_DIALOG_QUEUE__;
   });
 
   it("成功后投影新活动工作区", async () => {
@@ -62,5 +66,41 @@ describe("工作区切换事务", () => {
     await switchWorkspace("bad");
     expect(projectActive).not.toHaveBeenCalled();
     expect(setNotice).toHaveBeenCalledWith(expect.stringContaining("切换工作区失败"));
+  });
+
+  it("VITE_E2E_HARNESS=1 时优先消费 __BINDER_E2E_DIALOG_QUEUE__ 旁路目录弹窗", async () => {
+    vi.stubEnv("VITE_E2E_HARNESS", "1");
+    (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: unknown[] }).__BINDER_E2E_DIALOG_QUEUE__ = [
+      "/tmp/binder-e2e-ws",
+    ];
+    callCommand.mockResolvedValue({
+      workspace_id: "ws-e2e",
+      root_path: "/tmp/binder-e2e-ws",
+      is_active: true,
+    });
+
+    await openWorkspace();
+
+    expect(vi.mocked(open)).not.toHaveBeenCalled();
+    expect(callCommand).toHaveBeenCalledWith(
+      "ws.open_workspace",
+      { rootPath: "/tmp/binder-e2e-ws" },
+      "fe",
+    );
+    expect(
+      (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: unknown[] }).__BINDER_E2E_DIALOG_QUEUE__,
+    ).toEqual([]);
+  });
+
+  it("非 E2E 模式忽略 __BINDER_E2E_DIALOG_QUEUE__ 并正常调用 plugin-dialog", async () => {
+    (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: unknown[] }).__BINDER_E2E_DIALOG_QUEUE__ = [
+      "/tmp/should-be-ignored",
+    ];
+    vi.mocked(open).mockResolvedValue(null);
+
+    await openWorkspace();
+
+    expect(vi.mocked(open)).toHaveBeenCalledTimes(1);
+    expect(callCommand).not.toHaveBeenCalled();
   });
 });

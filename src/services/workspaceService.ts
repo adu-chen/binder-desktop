@@ -192,6 +192,17 @@ function ipcMessage(e: unknown): string {
   return err?.message ? `[${err.code ?? "?"}] ${err.message}` : String(e);
 }
 
+async function pickWorkspaceDirectory(): Promise<string | string[] | null> {
+  if (import.meta.env.VITE_E2E_HARNESS === "1") {
+    const queue = (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: unknown }).__BINDER_E2E_DIALOG_QUEUE__;
+    if (Array.isArray(queue) && queue.length > 0) {
+      const next = queue.shift();
+      return typeof next === "string" || next === null ? next : null;
+    }
+  }
+  return open({ directory: true, multiple: false, title: "选择 workspace 目录" });
+}
+
 /**
  * @GOV
  * codes:    BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005
@@ -202,7 +213,7 @@ function ipcMessage(e: unknown): string {
  */
 export async function openWorkspace(): Promise<void> {
   bindEditorOpenTabsPersistence();
-  const selected = await open({ directory: true, multiple: false, title: "选择 workspace 目录" });
+  const selected = await pickWorkspaceDirectory();
   if (selected === null || Array.isArray(selected)) return; // 用户取消
   try {
     await flushEditorOpenTabs();
