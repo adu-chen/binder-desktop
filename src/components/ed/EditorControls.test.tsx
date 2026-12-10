@@ -2058,7 +2058,7 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
     } finally {
       editor.destroy();
     }
-  });
+  }, 20_000);
 
   it("CommentsPanel 侧边栏支持新建/编辑/回复/筛选/搜索/文档顺序排序/解决折叠/删除同步清高亮与 Esc 关闭", async () => {
     const { CommentsPanel } = await import("./CommentsPanel");

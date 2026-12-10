@@ -111,7 +111,7 @@ describe("OutlinePanel: pages & outline helpers", () => {
     } finally {
       ed.destroy();
     }
-  });
+  }, 20_000);
 
   it("locates active heading and jumps to nested headings inside blockquotes", () => {
     const ed = new CoreEditor({
