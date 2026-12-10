@@ -39,6 +39,9 @@ import {
   type LocateOutcome,
 } from "../../diffCore";
 import { openExternal } from "../../services/prvService";
+import { executeCommand, formatShortcut, isImeComposing, registerCommands } from "../../services/commandRegistry";
+import { edStore, useEdStore } from "../../store/edStore";
+import { ContextMenu, type ContextMenuEntry } from "../ui/ContextMenu";
 import { ZOOM, clampZoom, stepZoom } from "./zoom";
 import { computeAddedRanges, type UnsavedChangeItem, type UnsavedChangesController } from "./unsavedChangesModel";
 import {
@@ -202,6 +205,7 @@ function normalizePptxShapeId(rawShapeId: string): string {
  * boundary: in=bpptxDraftRelPath | out=interactiveSlideCanvasAndSurgicalSave | does_not=modify_native_pptx_or_require_tiptap
  */
 export function PptxEditor({ path }: { path: string }) {
+  const { openPath: activePath } = useEdStore();
   const sessionVersion = useSyncExternalStore(
     subscribeExternalSessions,
     getExternalSessionVersion,
@@ -247,6 +251,7 @@ export function PptxEditor({ path }: { path: string }) {
   const [outlineStatus, setOutlineStatus] = useState<string | null>(null);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [multiSelectedKeys, setMultiSelectedKeys] = useState<string[]>([]);
+  const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number; objectKey: string | null } | null>(null);
   const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
   const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
   const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("closed");
@@ -801,6 +806,10 @@ export function PptxEditor({ path }: { path: string }) {
     return activeProjSlide.objects.find((o) => objectKey(o) === selectedKey) ?? null;
   }, [activeProjSlide, selectedKey]);
 
+  useEffect(() => {
+    setCanvasMenu(null);
+  }, [activeIndex, path]);
+
   // Delete / undo / redo / slide removal can drop the selected object; clear the stale key so
   // the ribbon and canvas do not advertise a selection that no longer exists.
   useEffect(() => {
@@ -1163,8 +1172,12 @@ export function PptxEditor({ path }: { path: string }) {
   // ⌘K：选中对象 → 对象作用域；无选中 → 当前页作用域。放映中与原生输入框内不拦截。
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
       if (event.defaultPrevented || slideshowOpen) return;
+      const active = document.activeElement;
+      const root = editorRootRef.current;
+      if (root && active && active !== document.body && active instanceof Node && !root.contains(active)) return;
       const target = event.target as HTMLElement | null;
       if (
         target?.closest('input, textarea, select, [contenteditable="true"]')
@@ -1284,10 +1297,122 @@ export function PptxEditor({ path }: { path: string }) {
     [rustSnap, commitOps],
   );
 
+  // SYS-IC-01：仅当前活动 PPTX 会话注册命令栈；保活隐藏实例不得覆盖活动宿主。
+  useEffect(() => {
+    // 生产保活：非活动会话不注册；独立/测试挂载（edStore 尚无活动路径）允许注册以验证闭环。
+    if (activePath !== null && activePath !== path) return;
+    const isActive = () => edStore.getSnapshot().openPath === null || edStore.getSnapshot().openPath === path;
+    const canEdit = () => isActive() && !slideshowOpen;
+    return registerCommands([
+      {
+        id: "doc.save",
+        label: "保存",
+        category: "file",
+        shortcut: "Mod+S",
+        scope: "pptx",
+        allowInInput: true,
+        nativeMenu: true,
+        when: isActive,
+        run: () => { void handleSave(); },
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "pptx",
+        nativeMenu: true,
+        when: canEdit,
+        run: () => { void handleUndo(); },
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "pptx",
+        nativeMenu: true,
+        when: canEdit,
+        run: () => { void handleRedo(); },
+      },
+      {
+        id: "edit.cut",
+        label: "剪切",
+        category: "edit",
+        shortcut: formatShortcut("Mod+X"),
+        scope: "pptx",
+        when: canEdit,
+        run: () => { cutSelectedObject(); },
+      },
+      {
+        id: "edit.copy",
+        label: "复制",
+        category: "edit",
+        shortcut: formatShortcut("Mod+C"),
+        scope: "pptx",
+        when: canEdit,
+        run: () => { copySelectedObject(); },
+      },
+      {
+        id: "edit.paste",
+        label: "粘贴",
+        category: "edit",
+        shortcut: formatShortcut("Mod+V"),
+        scope: "pptx",
+        when: canEdit,
+        run: () => { pasteObject(); },
+      },
+      {
+        id: "edit.select_all",
+        label: "全选",
+        category: "edit",
+        shortcut: "Mod+A",
+        scope: "pptx",
+        when: canEdit,
+        run: () => {
+          const objects = activeProjSlide?.objects ?? [];
+          setSelectedKey(null);
+          setMultiSelectedKeys(objects.map(objectKey));
+        },
+      },
+    ]);
+  }, [
+    activePath,
+    activeProjSlide,
+    copySelectedObject,
+    cutSelectedObject,
+    handleRedo,
+    handleSave,
+    handleUndo,
+    pasteObject,
+    path,
+    slideshowOpen,
+  ]);
+
+  // P0-2：SaveAll capture 仍在；当前 PPTX 活动时先拦截单文档 ⌘S，⇧⌘S 继续走全部保存。
+  useEffect(() => {
+    if (activePath !== null && activePath !== path) return;
+    const onCaptureSave = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      const active = document.activeElement;
+      const root = editorRootRef.current;
+      if (!root || !(active === document.body || (active instanceof Node && root.contains(active)))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void executeCommand("doc.save");
+    };
+    window.addEventListener("keydown", onCaptureSave, true);
+    return () => window.removeEventListener("keydown", onCaptureSave, true);
+  }, [activePath, path]);
+
   // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+C/X/V,
   // Arrow nudge, Delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isImeComposing(e)) return;
+      if (editorRootRef.current?.closest('[aria-hidden="true"]')) return;
       const activeEl = document.activeElement as HTMLElement | null;
       const activeTag = activeEl?.tagName;
       const inInput =
@@ -1752,6 +1877,23 @@ export function PptxEditor({ path }: { path: string }) {
       className="ed-host pptx-editor"
       data-testid="pptx-editor"
       style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
+      onContextMenu={(event) => {
+        const target = event.target as HTMLElement | null;
+        const objectEl = target?.closest<HTMLElement>('[data-testid^="pptx-obj-"]');
+        // 仅画布区域接管右键；Ribbon/检查器输入框保留原生菜单。
+        if (!objectEl && !target?.closest('[data-testid="pptx-canvas-stage"]')) return;
+        const shapeId = objectEl?.getAttribute("data-testid")?.replace("pptx-obj-", "") ?? null;
+        const hit = shapeId ? activeProjSlide?.objects.find((obj) => obj.refId.shapeId === shapeId) ?? null : null;
+        if (hit) {
+          setSelectedKey(objectKey(hit));
+          setMultiSelectedKeys([]);
+        } else {
+          setSelectedKey(null);
+          setMultiSelectedKeys([]);
+        }
+        event.preventDefault();
+        setCanvasMenu({ x: event.clientX, y: event.clientY, objectKey: hit ? objectKey(hit) : null });
+      }}
     >
       <PptxRibbon
         fileName={fileName}
@@ -2179,6 +2321,57 @@ export function PptxEditor({ path }: { path: string }) {
           onClose={() => setOutlineOpen(false)}
           onSubmitAi={submitOutlineAi}
           onSubmitMarkdown={submitOutlineMarkdown}
+        />
+      )}
+      {canvasMenu && (
+        <ContextMenu
+          items={(() => {
+            const hit = canvasMenu.objectKey && activeProjSlide
+              ? activeProjSlide.objects.find((obj) => objectKey(obj) === canvasMenu.objectKey) ?? null
+              : null;
+            const entries: ContextMenuEntry[] = [];
+            if (hit) {
+              entries.push(
+                { type: "item", id: "pptx:copy", label: "复制", shortcut: formatShortcut("Mod+C"), onSelect: () => { copySelectedObject(); } },
+                { type: "item", id: "pptx:cut", label: "剪切", shortcut: formatShortcut("Mod+X"), disabled: !hit.capabilities.includes("delete"), onSelect: () => { cutSelectedObject(); } },
+                { type: "item", id: "pptx:paste", label: "粘贴", shortcut: formatShortcut("Mod+V"), disabled: objectClipboardRef.current.length === 0, onSelect: () => { pasteObject(); } },
+                { type: "separator", id: "pptx:sep-edit" },
+                { type: "item", id: "pptx:delete", label: "删除对象", danger: true, disabled: !hit.capabilities.includes("delete"), onSelect: () => { setSelectedKey(null); void commitOpsRef.current([{ kind: "delete_object", target: hit.refId }]); } },
+                { type: "separator", id: "pptx:sep-layer" },
+                { type: "item", id: "pptx:front", label: "置于顶层", onSelect: () => { void commitOpsRef.current([{ kind: "reorder_object", target: hit.refId, action: "front" }]); } },
+                { type: "item", id: "pptx:forward", label: "上移一层", onSelect: () => { void commitOpsRef.current([{ kind: "reorder_object", target: hit.refId, action: "forward" }]); } },
+                { type: "item", id: "pptx:backward", label: "下移一层", onSelect: () => { void commitOpsRef.current([{ kind: "reorder_object", target: hit.refId, action: "backward" }]); } },
+                { type: "item", id: "pptx:back", label: "置于底层", onSelect: () => { void commitOpsRef.current([{ kind: "reorder_object", target: hit.refId, action: "back" }]); } },
+                { type: "separator", id: "pptx:sep-slide" },
+              );
+            } else {
+              entries.push({
+                type: "item",
+                id: "pptx:paste-empty",
+                label: "粘贴",
+                shortcut: formatShortcut("Mod+V"),
+                disabled: objectClipboardRef.current.length === 0 || !activeProjSlide,
+                onSelect: () => { pasteObject(); },
+              });
+              entries.push({ type: "separator", id: "pptx:sep-empty" });
+            }
+            entries.push({
+              type: "item",
+              id: "pptx:new-slide",
+              label: "在当前页后新建幻灯片",
+              disabled: !activeProjSlide,
+              onSelect: () => {
+                void commitOpsRef.current([
+                  { kind: "add_slide", insertAfterSlidePart: activeProjSlide?.slidePart },
+                ]);
+              },
+            });
+            return entries;
+          })()}
+          x={canvasMenu.x}
+          y={canvasMenu.y}
+          onClose={() => setCanvasMenu(null)}
+          ariaLabel="幻灯片右键菜单"
         />
       )}
     </div>

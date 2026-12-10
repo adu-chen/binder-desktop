@@ -118,6 +118,7 @@ import {
   createRichDocDiffAdapter,
 } from "./richDocDiffAdapter";
 import { makeSelectionReference } from "../../services/referencePayload";
+import { executeCommand, isEditableElement, isImeComposing, registerCommands } from "../../services/commandRegistry";
 import { startReferenceDrag } from "../../services/referenceDrag";
 
 // REF-REFERENCE-REPAIR-01 F1.3：dragstart 时暂存的原选区引用，供 document 冒泡阶段（PM 内置
@@ -1289,6 +1290,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "u") return;
       const active = editorInstanceRef.current;
@@ -2892,7 +2894,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   useEffect(() => {
     if (!editor) return;
     const onAssistShortcut = (event: KeyboardEvent) => {
-      if (!visible) return;
+      if (!visible || isImeComposing(event)) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key !== "j" && key !== "k") return;
@@ -2900,6 +2902,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       if (!host) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       const active = document.activeElement;
+      // P0-9：焦点在宿主外的输入控件（重命名/搜索/设置）时不触发画布级 assist。
+      if (isEditableElement(active) && !(active instanceof HTMLElement && active.isContentEditable && host.contains(active))) {
+        return;
+      }
       if (key === "k" && assistStore.getSnapshot().kind === "inline") {
         event.preventDefault();
         event.stopPropagation();
@@ -3456,6 +3462,119 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (!isRichDocSession(editFormat, openPath)) return;
     return registerActiveSaveHandlerScoped(() => saveCurrentRef.current());
   }, [editFormat, openPath, loadSeq]);
+
+  // SYS-IC-01：富文本宿主在激活态注册命令栈；卸载 disposer 还原 Workbench/global 兜底。
+  useEffect(() => {
+    if (!editor || !openPath || !visible || !isRichDocSession(editFormat, openPath)) return;
+    const isActive = () => edStore.getSnapshot().openPath === openPath;
+    const canEdit = () => isActive() && !edStore.getSnapshot().sourceView;
+    const runNative = (action: "cut" | "copy" | "paste") => {
+      try {
+        document.execCommand(action);
+      } catch {
+        // WKWebView 受限时保留原生菜单兜底；不伪造成功。
+      }
+    };
+    return registerCommands([
+      {
+        id: "doc.save",
+        label: "保存",
+        category: "file",
+        shortcut: "Mod+S",
+        scope: "editor",
+        allowInInput: true,
+        nativeMenu: true,
+        when: isActive,
+        run: () => { void saveCurrentRef.current(); },
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "editor",
+        nativeMenu: true,
+        when: canEdit,
+        run: () => { editor.commands.undo(); },
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "editor",
+        nativeMenu: true,
+        when: canEdit,
+        run: () => { editor.commands.redo(); },
+      },
+      {
+        id: "edit.cut",
+        label: "剪切",
+        category: "edit",
+        shortcut: "Mod+X",
+        scope: "editor",
+        when: canEdit,
+        run: () => runNative("cut"),
+      },
+      {
+        id: "edit.copy",
+        label: "复制",
+        category: "edit",
+        shortcut: "Mod+C",
+        scope: "editor",
+        when: canEdit,
+        run: () => runNative("copy"),
+      },
+      {
+        id: "edit.paste",
+        label: "粘贴",
+        category: "edit",
+        shortcut: "Mod+V",
+        scope: "editor",
+        when: canEdit,
+        run: () => runNative("paste"),
+      },
+      {
+        id: "edit.select_all",
+        label: "全选",
+        category: "edit",
+        shortcut: "Mod+A",
+        scope: "editor",
+        when: canEdit,
+        run: () => {
+          const event = new CustomEvent("binder:select-all", { cancelable: true });
+          window.dispatchEvent(event);
+          if (!event.defaultPrevented) {
+            try {
+              document.execCommand("selectAll");
+            } catch {
+              // 忽略受限宿主。
+            }
+          }
+        },
+      },
+    ]);
+  }, [editor, openPath, visible, editFormat]);
+
+  // P0-2：SaveAll 仍在 window capture 阶段拦截 ⌘S（SYS 在飞）；宿主可见时先拦截单文档保存，
+  // ⇧⌘S 不拦截，继续交给全局全部保存。
+  useEffect(() => {
+    if (!visible) return;
+    const onCaptureSave = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      if (!openPath || !isRichDocSession(editFormat, openPath)) return;
+      const active = document.activeElement;
+      const host = hostRef.current;
+      if (!host || !(active === document.body || (active instanceof Node && host.contains(active)))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void executeCommand("doc.save");
+    };
+    window.addEventListener("keydown", onCaptureSave, true);
+    return () => window.removeEventListener("keydown", onCaptureSave, true);
+  }, [editFormat, openPath, visible]);
 
 
   // 纸张偏好、文字方向及文档级 PageSetup 变化（工具栏切换）→ 实时同步分页引擎（横测竖摆，完整保留每页分页、页眉页脚与边框）。

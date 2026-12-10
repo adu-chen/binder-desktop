@@ -47,6 +47,7 @@ import {
   writeEditMedia,
 } from "../../services/docService";
 import { triggerActiveSave } from "../../services/edLocate";
+import { formatShortcut } from "../../services/commandRegistry";
 import {
   isBrowserOpenablePath,
   listOpenApps,
@@ -3333,7 +3334,7 @@ export function EditorToolbar({
                         <RibbonBigButton
                           icon="save"
                           label="保存"
-                          title="保存当前文档 (⌘S)"
+                          title={`保存当前文档 (${formatShortcut("Mod+S")})`}
                           disabled={saveState === "saving"}
                           onClick={() => { void saveCurrent(); }}
                         />
@@ -3367,7 +3368,7 @@ export function EditorToolbar({
                             <RibbonMedButton
                               icon="print"
                               label="打印"
-                              title="打印 / 输出 PDF (⌘P)"
+                              title="打印 / 输出 PDF"
                               onClick={() => { void onExport("pdf"); }}
                             />
                           )}
@@ -3377,14 +3378,14 @@ export function EditorToolbar({
                             <RibbonMedButton
                               icon="undo"
                               label="撤销"
-                              title="撤销 (⌘Z)"
+                              title={`撤销 (${formatShortcut("Mod+Z")})`}
                               disabled={!editor || !canRunEdCommand(editor, "undo")}
                               onClick={() => runEdCommand(editor, "undo")}
                             />
                             <RibbonMedButton
                               icon="redo"
                               label="重做"
-                              title="重做 (⇧⌘Z)"
+                              title={`重做 (${formatShortcut("Mod+Shift+Z")})`}
                               disabled={!editor || !canRunEdCommand(editor, "redo")}
                               onClick={() => runEdCommand(editor, "redo")}
                             />
@@ -3396,7 +3397,7 @@ export function EditorToolbar({
                     {onPaste && !isSourceView && !isPlainText && (
                       <RibbonGroup label="剪贴板">
                         <div className="ed-rb-row">
-                          <RibbonMenu icon="paste" label="粘贴" title="粘贴 (⌘V)，下拉选择粘贴方式" big>
+                          <RibbonMenu icon="paste" label="粘贴" title={`粘贴 (${formatShortcut("Mod+V")})，下拉选择粘贴方式`} big>
                             <div className="ed-rb-menu-list" role="menu" aria-label="粘贴方式">
                               <button
                                 type="button"
@@ -3427,8 +3428,8 @@ export function EditorToolbar({
                             </div>
                           </RibbonMenu>
                           <div className="ed-rb-stack">
-                            <RibbonMedButton icon="copy" label="复制" title="复制 (⌘C)" onClick={() => onCopy?.()} />
-                            <RibbonMedButton icon="cut" label="剪切" title="剪切 (⌘X)" onClick={() => onCut?.()} />
+                            <RibbonMedButton icon="copy" label="复制" title={`复制 (${formatShortcut("Mod+C")})`} onClick={() => onCopy?.()} />
+                            <RibbonMedButton icon="cut" label="剪切" title={`剪切 (${formatShortcut("Mod+X")})`} onClick={() => onCut?.()} />
                           </div>
                         </div>
                       </RibbonGroup>

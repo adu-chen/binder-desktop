@@ -932,6 +932,8 @@ it("重新打开文档时恢复已保存的缩放与滚动位置，且不产生�
   localStorage.clear();
   edViewPrefsStore.setZoom(path, 1.15);
   edViewPrefsStore.setScrollTop(path, 8400);
+  const { detectShortcutConflicts, getCommand, resetCommandRegistryForTest } = await import("../../services/commandRegistry");
+  resetCommandRegistryForTest();
   edStore.reset();
   edStore.loadDoc(path, "恢复阅读位置", 1, null, "text", "text");
   const view = render(<DocumentEditor />);
@@ -941,11 +943,15 @@ it("重新打开文档时恢复已保存的缩放与滚动位置，且不产生�
     });
     expect(edStore.getSnapshot().tabState).toBe("saved");
     expect(edViewPrefsStore.getPrefs(path).zoom).toBe(1.15);
+    // SYS-IC-01：富文本宿主注册 scope=editor 命令栈，且无同 scope 快捷键冲突。
+    expect(getCommand("doc.save")?.scope).toBe("editor");
+    expect(detectShortcutConflicts().filter((item) => item.scope === "editor")).toEqual([]);
     // P0-2：装载完成后会话 LogicalState 必须仍是磁盘原文，不得被 SEED 覆写。
     expect(edStore.getSnapshot().sessions[path]?.content).toBe("恢复阅读位置");
     expect(view.container.textContent).not.toContain("开始写作");
   } finally {
     view.unmount();
+    expect(getCommand("doc.save")).toBeUndefined();
   }
 
   // P0-2 重挂载：带已载入的脏会话重新挂载时，正文与脏态都必须保留，不能被 SEED 覆盖。

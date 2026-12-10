@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "id": "ED-IC-03",
+  "scope_id": "ED-IC-03",
+  "task_id": "ED-IC-03",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 ED-IC-03：明确接入 CommandRegistry、IME/焦点守卫、右键菜单统一与快捷键文案单真源；禁止改 commandRegistry/shell/ws/src-tauri，禁止删弱断言。",
+  "scope_reason": "落地 AUD-INTERACTION-CHROME-01 的 P0-1/P0-2/P0-8/P0-9/P0-10：三宿主注册命令栈并处理 SaveAll capture；补 IME/输入框焦点守卫；网格/工作表标签菜单迁移至统一 ContextMenu，淘汰硬编码快捷键文案。",
+  "issue_trace": ".governance/issues/ED-IC-03.md",
+  "allowed_files": [
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/sheet/overlays/GridContextMenu.tsx",
+    "src/components/ed/sheet/SheetTabBar.tsx",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    ".governance/issues/ED-IC-03.md",
+    ".governance/scopes/ED-IC-03.json"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/shell/**",
+    "src/components/ws/**",
+    "src-tauri/**",
+    "src/components/ui/ContextMenu.tsx",
+    "src/services/edService.ts",
+    "src-tauri/resources/prompts/**",
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本 Scope 未登记进 .governance/active_scope.json（当前主 Scope 为 AG-MEM-TIER3-2B）；audit ownership 需 SYS 同步。",
+    "SaveAll capture 仍存在于 src/shell/WorkspaceSaveAll.tsx（禁止修改）；ED 三宿主以捕获阶段拦截单文档 ⌘S 规避，SYS 后续仍应删除 capture 以回归单一分发链。",
+    "未新增测试文件，避免 ED 文件基线 30 变更；断言并入既有 it。"
+  ]
+}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ContextMenu, type ContextMenuEntry } from "../../ui/ContextMenu";
 import type { XlsxSheetMeta } from "../../../services/xlsxService";
 import type { SelectionAggregateStats } from "../../../sheet/model/TileCache";
 
@@ -190,135 +191,62 @@ export function SheetTabBar({
         })}
       </div>
 
-      {/* 工作表标签右键菜单 */}
+      {/* 工作表标签右键菜单（SYS-IC-01 统一 ContextMenu：四边翻转/键盘导航/焦点恢复） */}
       {!readOnly && tabMenu && (
-        <div
-          role="menu"
-          onMouseLeave={() => setTabMenu(null)}
-          style={{
-            position: "fixed",
-            left: `${tabMenu.x}px`,
-            top: `${Math.max(8, tabMenu.y - 68)}px`,
-            zIndex: 70,
-            minWidth: "128px",
-            padding: "4px 0",
-            background: "var(--bg-card, #FFFFFF)",
-            border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
-            borderRadius: "3px",
-            boxShadow: "0 8px 24px rgba(14, 12, 10, 0.14)",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setRenamingId(tabMenu.sheetId);
-              setRenameDraft(tabMenu.name);
-              setTabMenu(null);
-            }}
-            style={{
-              display: "block",
-              width: "100%",
-              padding: "5px 12px",
-              border: "none",
-              background: "transparent",
-              textAlign: "left",
-              fontSize: "12px",
-              cursor: "pointer",
-            }}
-          >
-            重命名工作表
-          </button>
-          {onDuplicateSheet && (
-            <button
-              type="button"
-              onClick={() => {
-                const { sheetId, name } = tabMenu;
-                setTabMenu(null);
-                onDuplicateSheet(sheetId, name);
-              }}
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "5px 12px",
-                border: "none",
-                background: "transparent",
-                textAlign: "left",
-                fontSize: "12px",
-                cursor: "pointer",
-              }}
-            >
-              复制工作表
-            </button>
-          )}
-          {onSetTabColor && (
-            <div style={{ padding: "5px 12px", borderTop: "1px solid var(--rule)" }}>
-              <div style={{ fontSize: "10px", color: "var(--ink-3)", marginBottom: "4px" }}>标签颜色</div>
-              <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
-                {TAB_COLOR_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    title={hex}
-                    onClick={() => {
-                      const sid = tabMenu.sheetId;
-                      setTabMenu(null);
-                      onSetTabColor(sid, hex);
-                    }}
-                    style={{
-                      width: "14px",
-                      height: "14px",
-                      borderRadius: "2px",
-                      border: "1px solid var(--rule-strong)",
-                      background: hex,
-                      cursor: "pointer",
-                    }}
-                  />
-                ))}
-                <button
-                  type="button"
-                  title="清除标签色"
-                  onClick={() => {
-                    const sid = tabMenu.sheetId;
-                    setTabMenu(null);
-                    onSetTabColor(sid, null);
-                  }}
-                  style={{
-                    fontSize: "10px",
-                    border: "1px solid var(--rule-strong)",
-                    background: "transparent",
-                    cursor: "pointer",
-                    padding: "0 3px",
-                  }}
-                >
-                  无
-                </button>
-              </div>
-            </div>
-          )}
-          {sheets.length > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                const sid = tabMenu.sheetId;
-                setTabMenu(null);
-                onDeleteSheet?.(sid);
-              }}
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "5px 12px",
-                border: "none",
-                background: "transparent",
-                color: "var(--rust, #C24A2A)",
-                textAlign: "left",
-                fontSize: "12px",
-                cursor: "pointer",
-              }}
-            >
-              删除工作表
-            </button>
-          )}
-        </div>
+        <ContextMenu
+          items={(() => {
+            const { sheetId, name } = tabMenu;
+            const entries: ContextMenuEntry[] = [
+              {
+                type: "item",
+                id: "sheet-tab:rename",
+                label: "重命名工作表",
+                onSelect: () => {
+                  setRenamingId(sheetId);
+                  setRenameDraft(name);
+                },
+              },
+            ];
+            if (onDuplicateSheet) {
+              entries.push({
+                type: "item",
+                id: "sheet-tab:duplicate",
+                label: "复制工作表",
+                onSelect: () => onDuplicateSheet(sheetId, name),
+              });
+            }
+            if (onSetTabColor) {
+              const swatches: ContextMenuEntry[] = TAB_COLOR_SWATCHES.map((hex) => ({
+                type: "item",
+                id: `sheet-tab:color:${hex}`,
+                label: hex,
+                onSelect: () => onSetTabColor(sheetId, hex),
+              }));
+              swatches.push({
+                type: "item",
+                id: "sheet-tab:color:none",
+                label: "无",
+                onSelect: () => onSetTabColor(sheetId, null),
+              });
+              entries.push({ type: "item", id: "sheet-tab:color", label: "标签颜色", submenu: swatches });
+            }
+            if (sheets.length > 1) {
+              entries.push({ type: "separator", id: "sheet-tab:sep" });
+              entries.push({
+                type: "item",
+                id: "sheet-tab:delete",
+                label: "删除工作表",
+                danger: true,
+                onSelect: () => onDeleteSheet?.(sheetId),
+              });
+            }
+            return entries;
+          })()}
+          x={tabMenu.x}
+          y={tabMenu.y}
+          onClose={() => setTabMenu(null)}
+          ariaLabel="工作表标签菜单"
+        />
       )}
 
       {/* 右侧：选区聚合快显 + 视图缩放 */}

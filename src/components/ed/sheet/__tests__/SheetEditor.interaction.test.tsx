@@ -320,6 +320,30 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
         expect.objectContaining({ sheetId: "1", startRow: 200 }),
       );
     });
+
+    // SYS-IC-01：表格宿主注册 scope=sheet 命令栈；IME/输入框聚焦时不触发画布快捷键。
+    const { detectShortcutConflicts, getCommand } = await import("../../../../services/commandRegistry");
+    expect(getCommand("doc.save")?.scope).toBe("sheet");
+    expect(detectShortcutConflicts().filter((item) => item.scope === "sheet")).toEqual([]);
+    const undoBefore = h.undoXlsxSession.mock.calls.length;
+    fireEvent.keyDown(window, { key: "z", metaKey: true, isComposing: true });
+    expect(h.undoXlsxSession).toHaveBeenCalledTimes(undoBefore);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: "z", metaKey: true });
+    expect(h.undoXlsxSession).toHaveBeenCalledTimes(undoBefore);
+    input.remove();
+
+    // 工作表标签右键菜单已迁移至统一 ContextMenu（role=menu + 键盘 Esc 关闭）。
+    const sheetTab = within(screen.getByRole("tablist", { name: "工作表切换栏" })).getAllByRole("tab")[0];
+    fireEvent.contextMenu(sheetTab, { clientX: 24, clientY: 24 });
+    const tabMenu = await screen.findByRole("menu", { name: "工作表标签菜单" });
+    expect(within(tabMenu).getByText("重命名工作表")).toBeTruthy();
+    fireEvent.keyDown(tabMenu, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("menu", { name: "工作表标签菜单" })).toBeNull();
+    });
   });
 
   it("组 1b：同帧多次滚动只调度一次 rAF 绘制，且不再触发整树重渲染（WP-2.2）", async () => {
@@ -406,7 +430,9 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
   it("组 1e：右键行号先选中整行再弹出上下文菜单（WP-2.4a）", async () => {
     const { grid, nameBox } = await mountEditor();
     fireEvent.contextMenu(grid, { clientX: 10, clientY: 100 });
-    expect(screen.getByRole("menu")).toBeTruthy();
+    const gridMenu = screen.getByRole("menu", { name: "单元格右键菜单" });
+    expect(gridMenu).toBeTruthy();
+    expect(within(gridMenu).getByText("仅粘贴值")).toBeTruthy();
     // 整行选区：A{row}:AD{row}
     // 整行选区：A{row}:{lastCol}{row}（列数随 LayoutIndex 扩展列，取首末列地址比较即可）
     const match = /^A(\d+):[A-Z]+(\d+)$/.exec(nameBox().value);

@@ -13,6 +13,7 @@ import {
   toggleFormulaRefAbsolute,
 } from "../../../../sheet/interaction/SheetInteractionUtils";
 import type { SheetLastPaste } from "./useSheetClipboard";
+import { executeCommand, isEditableElement, isImeComposing, registerCommands } from "../../../../services/commandRegistry";
 
 export interface UseSheetKeyboardOptions {
   readOnly?: boolean;
@@ -30,6 +31,7 @@ export interface UseSheetKeyboardOptions {
   handleUndo: () => Promise<void> | void;
   handleRedo: () => Promise<void> | void;
   handleCopy: (cut?: boolean) => void;
+  handlePaste?: () => void;
   handleApplyStyle: (patch: XlsxStylePatch) => Promise<void> | void;
   selectSingleCell: (row: number, col: number) => void;
   setSelections: (ranges: GridRange[]) => void;
@@ -78,6 +80,7 @@ export function useSheetKeyboard({
   handleUndo,
   handleRedo,
   handleCopy,
+  handlePaste,
   handleApplyStyle,
   selectSingleCell,
   setSelections,
@@ -96,16 +99,136 @@ export function useSheetKeyboard({
   onInlineAssist,
   onCancelFormatPainter,
 }: UseSheetKeyboardOptions) {
+  const handleSelectAll = useCallback(() => {
+    setSelections([
+      {
+        startRow: 0,
+        startCol: 0,
+        endRow: Math.max(0, (activeSheet?.rowCount ?? 1) - 1),
+        endCol: Math.max(0, (activeSheet?.colCount ?? 1) - 1),
+      },
+    ]);
+    bumpRender();
+  }, [activeSheet?.colCount, activeSheet?.rowCount, bumpRender, setSelections]);
+
+  // SYS-IC-01：表格宿主激活时注册 scope=sheet 命令；卸载 disposer 还原全局兜底。
+  useEffect(() => {
+    if (!visible || readOnly) return;
+    const canEdit = () => !editing;
+    return registerCommands([
+      {
+        id: "doc.save",
+        label: "保存",
+        category: "file",
+        shortcut: "Mod+S",
+        scope: "sheet",
+        allowInInput: true,
+        nativeMenu: true,
+        disabled: () => readOnly,
+        run: () => { void handleSave(); },
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "sheet",
+        nativeMenu: true,
+        when: canEdit,
+        run: () => { void handleUndo(); },
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "sheet",
+        nativeMenu: true,
+        when: canEdit,
+        run: () => { void handleRedo(); },
+      },
+      {
+        id: "edit.cut",
+        label: "剪切",
+        category: "edit",
+        shortcut: "Mod+X",
+        scope: "sheet",
+        when: canEdit,
+        run: () => handleCopy(true),
+      },
+      {
+        id: "edit.copy",
+        label: "复制",
+        category: "edit",
+        shortcut: "Mod+C",
+        scope: "sheet",
+        when: () => visible,
+        disabled: () => !activeData || !selections[0],
+        run: () => handleCopy(false),
+      },
+      {
+        id: "edit.paste",
+        label: "粘贴",
+        category: "edit",
+        shortcut: "Mod+V",
+        scope: "sheet",
+        when: canEdit,
+        disabled: () => !handlePaste,
+        run: () => handlePaste?.(),
+      },
+      {
+        id: "edit.select_all",
+        label: "全选",
+        category: "edit",
+        shortcut: "Mod+A",
+        scope: "sheet",
+        when: () => visible,
+        disabled: () => !activeData,
+        run: handleSelectAll,
+      },
+    ]);
+  }, [
+    activeData,
+    editing,
+    handleCopy,
+    handlePaste,
+    handleRedo,
+    handleSave,
+    handleSelectAll,
+    handleUndo,
+    readOnly,
+    selections,
+    visible,
+  ]);
+
+  // P0-2：SaveAll capture 仍在；表格可见时先拦截单文档 ⌘S，⇧⌘S 继续走全部保存。
+  useEffect(() => {
+    if (!visible || readOnly) return;
+    const onCaptureSave = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void executeCommand("doc.save");
+    };
+    window.addEventListener("keydown", onCaptureSave, true);
+    return () => window.removeEventListener("keydown", onCaptureSave, true);
+  }, [readOnly, visible]);
+
   // 全局快捷键（隐藏保活 Tab 不抢占快捷键；只读预览态仅允许复制）
   useEffect(() => {
     if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return;
       if (
         typeof document !== "undefined" &&
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return;
       }
+      // P0-9：非编辑态下，重命名/搜索/设置等输入框聚焦时不触发画布快捷键。
+      if (!editing && isEditableElement(document.activeElement)) return;
       // WP-2.4b · 公式编辑 Point Mode：F4 循环切换最后一个引用的绝对/相对（A1→$A$1→A$1→$A1）。
       if (editing && e.key === "F4") {
         e.preventDefault();
@@ -210,15 +333,7 @@ export function useSheetKeyboard({
 
       if (mod && e.key.toLowerCase() === "a") {
         e.preventDefault();
-        setSelections([
-          {
-            startRow: 0,
-            startCol: 0,
-            endRow: Math.max(0, (activeSheet?.rowCount ?? 1) - 1),
-            endCol: Math.max(0, (activeSheet?.colCount ?? 1) - 1),
-          },
-        ]);
-        bumpRender();
+        handleSelectAll();
         return;
       }
 
@@ -391,6 +506,8 @@ export function useSheetKeyboard({
       setClipboardRange,
       setFindOpen,
       setLastPaste,
+      handleSelectAll,
+      onCancelFormatPainter,
     ],
   );
 

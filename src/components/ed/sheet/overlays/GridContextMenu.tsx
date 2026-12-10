@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { ContextMenu, type ContextMenuEntry } from "../../../ui/ContextMenu";
+import { formatShortcut } from "../../../../services/commandRegistry";
 
 export type GridContextMenuKind = "cell" | "row_header" | "col_header";
 
@@ -33,6 +34,7 @@ export interface GridContextMenuProps {
 
 /**
  * M3 / S2 · 电子表格多场景右键上下文菜单（单元格 / 行头 / 列头专属菜单）。
+ * SYS-IC-01 起统一走 ui/ContextMenu：四边翻转、键盘导航、焦点恢复、快捷键单真源。
  */
 export function GridContextMenu({
   x,
@@ -60,127 +62,91 @@ export function GridContextMenu({
   onCiteToAgent,
   onExportVisual,
 }: GridContextMenuProps) {
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const item = (
+    id: string,
+    label: string,
+    shortcut: string | undefined,
+    onSelect: () => void,
+    extra: Pick<Extract<ContextMenuEntry, { type: "item" }>, "danger" | "checked" | "disabled"> = {},
+  ): ContextMenuEntry => ({
+    type: "item",
+    id: `grid:${kind}:${id}`,
+    label,
+    shortcut,
+    onSelect: () => {
+      onSelect();
+      onClose();
+    },
+    ...extra,
+  });
+  const separator = (id: string): ContextMenuEntry => ({ type: "separator", id: `grid:${kind}:sep:${id}` });
+  const entries: ContextMenuEntry[] = [
+    item("copy", "复制", formatShortcut("Mod+C"), onCopy),
+    item("cut", "剪切", formatShortcut("Mod+X"), onCut),
+  ];
+  if (onPaste) entries.push(item("paste", "粘贴", formatShortcut("Mod+V"), onPaste));
+  if (onPasteValues) entries.push(item("paste-values", "仅粘贴值", formatShortcut("Mod+Shift+V"), onPasteValues));
+  entries.push(item("clear", "清空内容", formatShortcut("Delete"), onClear));
 
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("mousedown", onDown, true);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown, true);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
+  if (kind === "row_header") {
+    entries.push(separator("row"));
+    if (onMutateGrid) {
+      entries.push(item("insert-row", "在上方插入行", undefined, () => onMutateGrid("row", 1)));
+      entries.push(item("delete-row", "删除当前行", undefined, () => onMutateGrid("row", -1)));
+    }
+    if (onHideAxis) entries.push(item("hide-row", "隐藏当前行", undefined, () => onHideAxis("row")));
+    if (onUnhideAll) entries.push(item("unhide-rows", "取消隐藏全部行", undefined, () => onUnhideAll("row")));
+  }
 
-  const item = (label: string, shortcut: string, action: () => void) => (
-    <button
-      type="button"
-      onClick={() => {
-        action();
-        onClose();
-      }}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "18px",
-        width: "100%",
-        padding: "6px 12px",
-        border: "none",
-        background: "transparent",
-        color: "var(--ink, #0E0C0A)",
-        fontSize: "12px",
-        textAlign: "left",
-        cursor: "pointer",
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = "var(--bg-sunken, #E6E2D8)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = "transparent";
-      }}
-    >
-      <span>{label}</span>
-      {shortcut && (
-        <span style={{ fontSize: "11px", color: "var(--ink-4)", fontFamily: "var(--font-mono)" }}>
-          {shortcut}
-        </span>
-      )}
-    </button>
-  );
+  if (kind === "col_header") {
+    entries.push(separator("col"));
+    if (onMutateGrid) {
+      entries.push(item("insert-col", "在左侧插入列", undefined, () => onMutateGrid("col", 1)));
+      entries.push(item("delete-col", "删除当前列", undefined, () => onMutateGrid("col", -1)));
+    }
+    if (onHideAxis) entries.push(item("hide-col", "隐藏当前列", undefined, () => onHideAxis("col")));
+    if (onUnhideAll) entries.push(item("unhide-cols", "取消隐藏全部列", undefined, () => onUnhideAll("col")));
+    entries.push(item("autofit-col", "自适应当前列宽", undefined, onAutoFitCol));
+    if (onSortAsc) entries.push(item("sort-asc", "按本列升序 (A→Z)", undefined, onSortAsc));
+    if (onSortDesc) entries.push(item("sort-desc", "按本列降序 (Z→A)", undefined, onSortDesc));
+  }
+
+  if (kind === "cell") {
+    entries.push(separator("cell"));
+    if (onToggleMerge) {
+      entries.push(item(
+        "merge",
+        isSelectionMerged ? "取消合并单元格" : "合并居中",
+        undefined,
+        onToggleMerge,
+        { checked: Boolean(isSelectionMerged) },
+      ));
+    }
+    if (onClearFormats) entries.push(item("clear-formats", "清除格式", undefined, onClearFormats));
+    if (onMutateGrid) {
+      entries.push(item("insert-row", "在上方插入行", undefined, () => onMutateGrid("row", 1)));
+      entries.push(item("delete-row", "删除当前行", undefined, () => onMutateGrid("row", -1)));
+      entries.push(item("insert-col", "在左侧插入列", undefined, () => onMutateGrid("col", 1)));
+      entries.push(item("delete-col", "删除当前列", undefined, () => onMutateGrid("col", -1)));
+    }
+    entries.push(separator("calc"));
+    entries.push(item("autosum", "Σ 自动求和", undefined, onAutoSum));
+    entries.push(item("autofit-col", "自适应当前列宽", undefined, onAutoFitCol));
+    entries.push(separator("freeze"));
+    entries.push(item("freeze", "冻结窗格至此格", undefined, onFreezeAtActive));
+    if (hasFreeze) entries.push(item("unfreeze", "取消冻结窗格", undefined, onUnfreeze));
+    entries.push(separator("ai"));
+    if (onExportVisual) entries.push(item("export-visual", "导出选区为图片", undefined, onExportVisual));
+    if (onCiteToAgent) entries.push(item("cite-agent", "引用至 AI", formatShortcut("Mod+Shift+K"), onCiteToAgent));
+  }
 
   return (
-    <div
-      ref={menuRef}
-      role="menu"
-      aria-label="单元格右键菜单"
-      style={{
-        position: "fixed",
-        left: `${x}px`,
-        top: `${y}px`,
-        zIndex: 60,
-        minWidth: "186px",
-        padding: "4px 0",
-        background: "var(--bg-card, #FFFFFF)",
-        border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
-        borderRadius: "3px",
-        boxShadow: "0 8px 24px rgba(14, 12, 10, 0.14)",
-      }}
-    >
-      {item("复制", "⌘C", onCopy)}
-      {item("剪切", "⌘X", onCut)}
-      {onPaste && item("粘贴", "⌘V", onPaste)}
-      {onPasteValues && item("仅粘贴值", "⌘⇧V", onPasteValues)}
-      {item("清空内容", "Del", onClear)}
-
-      {kind === "row_header" && (
-        <>
-          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {onMutateGrid && item("在上方插入行", "", () => onMutateGrid("row", 1))}
-          {onMutateGrid && item("删除当前行", "", () => onMutateGrid("row", -1))}
-          {onHideAxis && item("隐藏当前行", "", () => onHideAxis("row"))}
-          {onUnhideAll && item("取消隐藏全部行", "", () => onUnhideAll("row"))}
-        </>
-      )}
-
-      {kind === "col_header" && (
-        <>
-          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {onMutateGrid && item("在左侧插入列", "", () => onMutateGrid("col", 1))}
-          {onMutateGrid && item("删除当前列", "", () => onMutateGrid("col", -1))}
-          {onHideAxis && item("隐藏当前列", "", () => onHideAxis("col"))}
-          {onUnhideAll && item("取消隐藏全部列", "", () => onUnhideAll("col"))}
-          {item("自适应当前列宽", "", onAutoFitCol)}
-          {onSortAsc && item("按本列升序 (A→Z)", "", onSortAsc)}
-          {onSortDesc && item("按本列降序 (Z→A)", "", onSortDesc)}
-        </>
-      )}
-
-      {kind === "cell" && (
-        <>
-          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {onToggleMerge && item(isSelectionMerged ? "取消合并单元格" : "合并居中", "", onToggleMerge)}
-          {onClearFormats && item("清除格式", "", onClearFormats)}
-          {onMutateGrid && item("在上方插入行", "", () => onMutateGrid("row", 1))}
-          {onMutateGrid && item("删除当前行", "", () => onMutateGrid("row", -1))}
-          {onMutateGrid && item("在左侧插入列", "", () => onMutateGrid("col", 1))}
-          {onMutateGrid && item("删除当前列", "", () => onMutateGrid("col", -1))}
-          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {item("Σ 自动求和", "", onAutoSum)}
-          {item("自适应当前列宽", "", onAutoFitCol)}
-          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {item("冻结窗格至此格", "", onFreezeAtActive)}
-          {hasFreeze && item("取消冻结窗格", "", onUnfreeze)}
-          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {onExportVisual && item("导出选区为图片", "", onExportVisual)}
-          {onCiteToAgent && item("引用至 AI", "⌘⇧K", onCiteToAgent)}
-        </>
-      )}
-    </div>
+    <ContextMenu
+      items={entries}
+      x={x}
+      y={y}
+      onClose={onClose}
+      ariaLabel="单元格右键菜单"
+    />
   );
 }

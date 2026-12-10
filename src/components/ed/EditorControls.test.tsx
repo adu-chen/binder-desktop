@@ -1,6 +1,6 @@
 // covers: BR-ED-DATA-015
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor as CoreEditor } from "@tiptap/core";
 import type { Editor } from "@tiptap/react";
@@ -4221,6 +4221,11 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
           <PptxEditor path="deck.draft.pptx" />
         </>,
       );
+      // SYS-IC-01：PptxEditor 挂载即注册 scope=pptx 命令栈，且无同 scope 快捷键冲突。
+      const { detectShortcutConflicts, getCommand } = await import("../../services/commandRegistry");
+      expect(getCommand("doc.save")?.scope).toBe("pptx");
+      expect(detectShortcutConflicts().filter((item) => item.scope === "pptx")).toEqual([]);
+
       // 面板默认全部关闭：经工具栏右上角开关显式打开属性检查器与演讲者备注
       fireEvent.click(await screen.findByTestId("pptx-toggle-inspector-btn"));
       const textarea = await screen.findByLabelText("编辑 标题 1");
@@ -4391,10 +4396,33 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       fireEvent.click(screen.getByTestId("pptx-slideshow-exit-btn"));
       expect(screen.queryByTestId("pptx-slideshow-overlay")).toBeNull();
 
+      // 画布右键菜单：选中对象后暴露真实能力（复制/删除/层级/新建页），Esc 关闭。
+      fireEvent.contextMenu(screen.getByTestId("pptx-obj-2"), { clientX: 120, clientY: 120 });
+      const canvasMenu = await screen.findByRole("menu", { name: "幻灯片右键菜单" });
+      expect(within(canvasMenu).getByText("置于顶层")).toBeTruthy();
+      expect(within(canvasMenu).getByText("在当前页后新建幻灯片")).toBeTruthy();
+      fireEvent.keyDown(canvasMenu, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByRole("menu", { name: "幻灯片右键菜单" })).toBeNull();
+      });
+
       // ⌘K 内联 AI 改写：窗口级快捷键打开浮窗（对象作用域），Esc 关闭且不触发任何写盘
       fireEvent.mouseDown(screen.getByTestId("pptx-obj-2"), { clientX: 120, clientY: 120 });
       fireEvent.mouseUp(window);
       expect(screen.queryByTestId("pptx-floating-bar")).toBeTruthy();
+      // IME 组合态 / 输入框聚焦时不得触发画布级 ⌘K。
+      fireEvent.keyDown(screen.getByTestId("pptx-canvas-stage"), {
+        key: "k",
+        metaKey: true,
+        isComposing: true,
+      });
+      expect(screen.queryByTestId("pptx-ai-inline")).toBeNull();
+      const titleInput = document.createElement("input");
+      document.body.appendChild(titleInput);
+      titleInput.focus();
+      fireEvent.keyDown(titleInput, { key: "k", metaKey: true });
+      expect(screen.queryByTestId("pptx-ai-inline")).toBeNull();
+      titleInput.remove();
       fireEvent.keyDown(screen.getByTestId("pptx-canvas-stage"), {
         key: "k",
         metaKey: true,

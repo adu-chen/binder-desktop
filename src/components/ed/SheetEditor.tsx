@@ -2921,6 +2921,7 @@ export function SheetEditor({
     handleUndo,
     handleRedo,
     handleCopy,
+    handlePaste: () => void handlePasteFromClipboard(false),
     handleApplyStyle,
     selectSingleCell,
     setSelections,
