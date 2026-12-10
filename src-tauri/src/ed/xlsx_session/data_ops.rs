@@ -39,6 +39,8 @@ pub fn read_range_with_session(
         sheet_bounds,
         full_overlay_snapshot,
         full_style_snapshot,
+        all_overlays,
+        all_styles,
         cache,
         active_base_ref,
         evaluated_epoch,
@@ -62,18 +64,22 @@ pub fn read_range_with_session(
             .find(|s| s.sheet_id == sheet_id)
             .map(|s| (s.row_count, s.col_count))
             .unwrap_or((end_row + 1, end_col + 1));
-        let mut sub = HashMap::new();
+        let mut all_overlays: HashMap<String, HashMap<(u32, u32), CellOverlay>> = HashMap::new();
         for ((sid, r, c), ov) in &ses.overlay {
-            if sid == sheet_id {
-                sub.insert((*r, *c), ov.clone());
-            }
+            all_overlays
+                .entry(sid.clone())
+                .or_default()
+                .insert((*r, *c), ov.clone());
         }
-        let mut ssub = HashMap::new();
+        let mut all_styles: HashMap<String, HashMap<(u32, u32), u32>> = HashMap::new();
         for ((sid, r, c), si) in &ses.style_overrides {
-            if sid == sheet_id {
-                ssub.insert((*r, *c), *si);
-            }
+            all_styles
+                .entry(sid.clone())
+                .or_default()
+                .insert((*r, *c), *si);
         }
+        let sub = all_overlays.get(sheet_id).cloned().unwrap_or_default();
+        let ssub = all_styles.get(sheet_id).cloned().unwrap_or_default();
         // WP-2.2：带上求值世代与当前表的整表求值缓存候选（覆盖范围在算出 full_end 后再校验）。
         let cached_evaluation = ses.evaluated_cache.get(sheet_id).map(|entry| {
             (
@@ -88,6 +94,8 @@ pub fn read_range_with_session(
             bounds,
             sub,
             ssub,
+            all_overlays,
+            all_styles,
             ses.archive_cache.clone(),
             ses.active_base_bytes_ref(),
             ses.evaluated_epoch,
@@ -342,6 +350,21 @@ pub fn read_range_with_session(
                     if other_sheet_id == sheet_id {
                         continue;
                     }
+                    // 其他表同样必须合并未提交 overlay/style；只读磁盘基线会把已编辑的跨表依赖算成旧值。
+                    let mut rows = rows;
+                    let mut cols = cols;
+                    if let Some(overlay) = all_overlays.get(&other_sheet_id) {
+                        for (r, c) in overlay.keys() {
+                            rows = rows.max(r + 1);
+                            cols = cols.max(c + 1);
+                        }
+                    }
+                    if let Some(styles) = all_styles.get(&other_sheet_id) {
+                        for (r, c) in styles.keys() {
+                            rows = rows.max(r + 1);
+                            cols = cols.max(c + 1);
+                        }
+                    }
                     if let Ok(r) = read_sheet_range(
                         &other_sheet_id,
                         0,
@@ -352,6 +375,62 @@ pub fn read_range_with_session(
                     ) {
                         let mut smap: HashMap<(u32, u32), XlsxCell> =
                             r.cells.into_iter().map(|c| ((c.row, c.col), c)).collect();
+                        if let Some(overlay) = all_overlays.get(&other_sheet_id) {
+                            for ((row, col), ov) in overlay {
+                                let prev_style = all_styles
+                                    .get(&other_sheet_id)
+                                    .and_then(|styles| styles.get(&(*row, *col)))
+                                    .copied()
+                                    .or(ov.style_index)
+                                    .or_else(|| smap.get(&(*row, *col)).and_then(|cell| cell.style_index));
+                                let affected = action_to_affected(
+                                    &other_sheet_id,
+                                    *row,
+                                    *col,
+                                    prev_style,
+                                    &ov.action,
+                                );
+                                if matches!(affected.value, XlsxCellValue::Empty)
+                                    && affected.formula.is_none()
+                                    && affected.style_index.is_none()
+                                {
+                                    smap.remove(&(*row, *col));
+                                } else {
+                                    smap.insert(
+                                        (*row, *col),
+                                        XlsxCell {
+                                            row: affected.row,
+                                            col: affected.col,
+                                            address: affected.address,
+                                            value: affected.value,
+                                            formula: affected.formula,
+                                            cache_state: affected.cache_state,
+                                            style_index: affected.style_index,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        if let Some(styles) = all_styles.get(&other_sheet_id) {
+                            for ((row, col), style_index) in styles {
+                                if let Some(cell) = smap.get_mut(&(*row, *col)) {
+                                    cell.style_index = Some(*style_index);
+                                } else {
+                                    smap.insert(
+                                        (*row, *col),
+                                        XlsxCell {
+                                            row: *row,
+                                            col: *col,
+                                            address: format_a1(*row, *col),
+                                            value: XlsxCellValue::Empty,
+                                            formula: None,
+                                            cache_state: None,
+                                            style_index: Some(*style_index),
+                                        },
+                                    );
+                                }
+                            }
+                        }
                         crate::doc::xlsx_formula::evaluate_sheet_cells(&mut smap);
                         other_sheets.insert(other_name, smap);
                     }

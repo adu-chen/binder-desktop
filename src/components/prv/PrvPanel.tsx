@@ -657,7 +657,7 @@ export function PrvPanel({ path }: { path: string }) {
       />
       <div
         ref={bodyRef}
-        className="prv-body"
+        className={`prv-body${isXlsxCanvasPreview ? " prv-body-sheet" : ""}`}
         onContextMenu={onPreviewContextMenu}
         style={{
           "--prv-zoom":

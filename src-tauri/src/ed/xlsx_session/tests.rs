@@ -1090,7 +1090,7 @@ use std::sync::Arc;
     // covers: BR-DOC-DATA-004
     // covers: BR-ED-DATA-011
     #[test]
-    fn save_strips_only_dirty_formula_cache_and_keeps_unrelated_cached_value() {
+    fn save_refreshes_dirty_formula_cache_and_keeps_unrelated_cached_value() {
         let dir = std::env::temp_dir().join(format!("binder-cache-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let name = "cache.draft.xlsx";
@@ -1133,11 +1133,11 @@ use std::sync::Arc;
             "无关公式缓存被破坏: {sheet}"
         );
         assert!(
-            !sheet.contains("<c r=\"B1\"><f>A1+1</f><v>11</v></c>"),
-            "受影响公式缓存未失效: {sheet}"
+            sheet.contains("<c r=\"B1\"><f>A1+1</f><v>21</v></c>"),
+            "受影响公式应写回最新缓存: {sheet}"
         );
 
-        // calamine 重新打开：Z1 仍能读到缓存值 300，B1 缓存已被剥离。
+        // calamine 重新打开：Z1 仍为 300，B1 已写回重算后的 21。
         use calamine::Reader as _;
         let mut workbook = calamine::open_workbook_auto(&path).unwrap();
         let range = workbook.worksheet_range("Sheet1").unwrap();
@@ -1146,9 +1146,10 @@ use std::sync::Arc;
             Some(&calamine::Data::Float(300.0)),
             "calamine 读不到无关公式缓存"
         );
-        assert!(
-            matches!(range.get_value((0, 1)), Some(calamine::Data::Empty) | None),
-            "B1 缓存应已失效"
+        assert_eq!(
+            range.get_value((0, 1)),
+            Some(&calamine::Data::Float(21.0)),
+            "B1 应写回最新缓存"
         );
 
         let _ = close_session(&ws_id, name);
@@ -1517,13 +1518,15 @@ use std::sync::Arc;
         let mut book = calamine::open_workbook_auto(dir.join(name)).unwrap();
         let s2_range = book.worksheet_range("Sheet2").unwrap();
         let s3_range = book.worksheet_range("Sheet3").unwrap();
-        assert!(
-            matches!(s2_range.get_value((0, 1)), Some(calamine::Data::Empty) | None),
-            "Sheet2!B1 旧缓存必须剥离"
+        assert_eq!(
+            s2_range.get_value((0, 1)),
+            Some(&calamine::Data::Float(40.0)),
+            "Sheet2!B1 应写回重算缓存"
         );
-        assert!(
-            matches!(s3_range.get_value((0, 2)), Some(calamine::Data::Empty) | None),
-            "Sheet3!C1 旧缓存必须剥离"
+        assert_eq!(
+            s3_range.get_value((0, 2)),
+            Some(&calamine::Data::Float(45.0)),
+            "Sheet3!C1 应写回重算缓存"
         );
         let s2_formula = book.worksheet_formula("Sheet2").unwrap();
         assert_eq!(
@@ -3508,4 +3511,174 @@ use std::sync::Arc;
         );
         let _ = close_session(&ws, "wal.xlsx");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011, BR-DOC-DATA-004
+    #[test]
+    fn cross_sheet_edit_refreshes_other_sheet_and_persists_cached_values() {
+        let dir = std::env::temp_dir().join(format!("binder-xsheet-save-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws = format!("ws-xsheet-save-{}", uuid::Uuid::new_v4());
+        let original_name = "standard.xlsx";
+        let draft_name = "standard.draft.xlsx";
+
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        let (two_sheets, _) = crate::doc::native_xlsx::add_sheet_to_bytes(&blank, "Sheet2").unwrap();
+        let overview = inspect_workbook_bytes(&two_sheets).unwrap();
+        let id1 = overview.sheets.iter().find(|s| s.name == "Sheet1").unwrap().sheet_id.clone();
+        let id2 = overview.sheets.iter().find(|s| s.name == "Sheet2").unwrap().sheet_id.clone();
+        let (seed, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(
+            &two_sheets,
+            &[
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 1,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(12.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 2,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(14.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 3,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(15.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 4,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(15.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 1,
+                    col: 3,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=B2*4.5".into(),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 2,
+                    col: 3,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=B3*4".into(),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 3,
+                    col: 3,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=B4*5".into(),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id1.clone(),
+                    row: 4,
+                    col: 3,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(22.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id2.clone(),
+                    row: 1,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=SUM(Sheet1!B2:B5)".into(),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: id2.clone(),
+                    row: 2,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=SUM(Sheet1!D2:D5)".into(),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        std::fs::write(dir.join(original_name), &seed).unwrap();
+        std::fs::write(dir.join(draft_name), &seed).unwrap();
+        let original_sha = sha256_hex(&seed);
+        register_editable_xlsx(
+            &dir,
+            draft_name,
+            "copy",
+            Some(original_name),
+            &original_sha,
+        )
+        .unwrap();
+
+        let opened = open_or_get_session(&dir, &ws, draft_name, false, false).unwrap();
+        commit_transaction(
+            &dir,
+            &ws,
+            draft_name,
+            "cross-sheet-edit",
+            opened.revision,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: id1.clone(),
+                row: 1,
+                col: 1,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(20.0),
+                },
+            }],
+        )
+        .unwrap();
+
+        // 未保存直接读取 Sheet2：必须合并 Sheet1 的未提交 overlay，而不是磁盘基线 12。
+        let (s2, _) = read_range_with_session(
+            &dir, &ws, draft_name, &id2, 1, 2, 1, 1, 10,
+        )
+        .unwrap();
+        let b2 = s2.cells.iter().find(|c| c.row == 1 && c.col == 1).unwrap();
+        let b3 = s2.cells.iter().find(|c| c.row == 2 && c.col == 1).unwrap();
+        match b2.value {
+            XlsxCellValue::Number(n) => assert!((n - 64.0).abs() < 1e-9, "B2={n}"),
+            ref other => panic!("B2 应为数值 64，实际 {other:?}"),
+        }
+        match b3.value {
+            XlsxCellValue::Number(n) => assert!((n - 243.0).abs() < 1e-9, "B3={n}"),
+            ref other => panic!("B3 应为数值 243，实际 {other:?}"),
+        }
+
+        save_session(&dir, &ws, draft_name, false).unwrap();
+        assert_eq!(
+            sha256_hex(&std::fs::read(dir.join(original_name)).unwrap()),
+            original_sha,
+            "保存草稿不得改写原件"
+        );
+
+        use calamine::Reader as _;
+        let mut book = calamine::open_workbook_auto(dir.join(draft_name)).unwrap();
+        let s2_range = book.worksheet_range("Sheet2").unwrap();
+        match s2_range.get_value((1, 1)) {
+            Some(calamine::Data::Float(n)) => assert!((*n - 64.0).abs() < 1e-9, "落盘 B2={n}"),
+            other => panic!("落盘 B2 缺有效缓存: {other:?}"),
+        }
+        match s2_range.get_value((2, 1)) {
+            Some(calamine::Data::Float(n)) => assert!((*n - 243.0).abs() < 1e-9, "落盘 B3={n}"),
+            other => panic!("落盘 B3 缺有效缓存: {other:?}"),
+        }
+
+        let _ = close_session(&ws, draft_name);
+        let _ = std::fs::remove_dir_all(&dir);
     }

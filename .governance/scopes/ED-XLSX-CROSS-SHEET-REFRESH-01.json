@@ -1,0 +1,33 @@
+{
+  "id": "ED-XLSX-CROSS-SHEET-REFRESH-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单：修复 DEF-R2-P1-01 跨表公式未刷新/保存缺 <v> 与 DEF-R2-P2-01 Ribbon 遮挡/只读预览截断。",
+  "issue_trace": ".governance/issues/ED-XLSX-CROSS-SHEET-REFRESH-01.md",
+  "scope_reason": "跨表读取合并 overlay、保存写回脏公式缓存，并修正 Ribbon 展开与只读预览布局。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-CROSS-SHEET-REFRESH-01.md",
+    ".governance/scopes/ED-XLSX-CROSS-SHEET-REFRESH-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ed/xlsx_session/data_ops.rs",
+    "src-tauri/src/ed/xlsx_session/recalc.rs",
+    "src-tauri/src/ed/xlsx_session/session_core.rs",
+    "src-tauri/src/ed/xlsx_session/tests.rs",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/prv/PrvPanel.tsx",
+    "src/styles/preview-toolbar.css"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/pptx/**",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "cloud/**",
+    ".governance/product-capability-registry.json",
+    "src/components/ed/HtmlCanvasEditor.tsx"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Ribbon 遮挡与只读预览宽度为静态/CSS 修复，需在 Release B6 真机复验截图确认。"
+  ]
+}

@@ -435,6 +435,21 @@ pub fn save_session(
             &layout_overrides,
             &dirty_formula_coords,
         )?;
+        // 跨表脏公式：保存前用整工作簿求值补回最新 `<v>`，避免 Excel/第三方读取到空缓存。
+        let caches = super::recalc::compute_dirty_formula_caches(
+            ws_root,
+            workspace_id,
+            &rel,
+            &dirty_formula_coords,
+        )?;
+        let patched_bytes = if caches.is_empty() {
+            patched_bytes
+        } else {
+            crate::doc::native_xlsx::write_verified_formula_caches_to_bytes(
+                &patched_bytes,
+                &caches,
+            )?
+        };
         let sv = save_atomic_checked(
             &abs_target,
             Some(&expected_sha),

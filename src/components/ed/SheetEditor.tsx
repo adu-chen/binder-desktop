@@ -1484,16 +1484,14 @@ export function SheetEditor({
     setFocusedUnsavedId(null);
   }, [path, reloadToken]);
 
-  // 覆盖式 Ribbon 展开时，公式栏 + 列头 + 冻结行作为整体紧随工具栏下移，
-  // 同时等量补偿非冻结可滚动区的 scrollTop，确保下方可滚动行不跳动且向上滚动可完整露出首行。
+  // 覆盖式 Ribbon 展开时，占位块已把公式栏/列头/冻结区整体推下，网格视口随之缩短。
+  // 这里只刷新视口尺寸并重绘；不能额外调整 scrollTop，否则在顶部会主动滚掉表格第 1–3 行。
   useLayoutEffect(() => {
     const prev = prevRibbonOverlayHeightRef.current;
     const next = ribbonOverlayHeight;
     if (Math.abs(prev - next) < 0.5) return;
     const sc = scrollContainerRef.current;
     if (sc) {
-      const targetTop = Math.max(0, sc.scrollTop + (next - prev));
-      sc.scrollTop = targetTop;
       scrollPosRef.current = { left: sc.scrollLeft, top: sc.scrollTop };
       if (sc.clientWidth > 0 && sc.clientHeight > 0) {
         viewportSizeRef.current = { width: sc.clientWidth, height: sc.clientHeight };

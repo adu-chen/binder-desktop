@@ -4,7 +4,7 @@ use crate::doc::native_xlsx::{
     XlsxCellValue, XlsxRangeReadResult, XlsxWorkbookOverview,
 };
 use crate::ipc::IpcError;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -300,6 +300,111 @@ pub(super) fn build_recalc_sheets_from(
             }
         })
         .collect()
+}
+
+/// 计算保存前需要写回 `<v>` 的脏公式缓存（跨表脏公式）。
+///
+/// 仅返回 `dirty` 中的公式格；工作簿全部工作表参与求值，跨表引用可拿到最新依赖值。
+pub(super) fn compute_dirty_formula_caches(
+    _ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    dirty: &HashMap<String, BTreeSet<(u32, u32)>>,
+) -> Result<HashMap<(String, u32, u32), XlsxCellValue>, IpcError> {
+    if dirty.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rel = normalize_rel(rel_path);
+    let key = (workspace_id.to_string(), rel);
+    let (sheets, cache, active_base) = {
+        let guard = registry()
+            .lock()
+            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+        let ses = guard.get(&key).ok_or_else(|| {
+            IpcError::new(
+                "ED_XLSX_SESSION_NOT_OPEN",
+                "工作簿编辑会话未打开",
+                false,
+                false,
+            )
+        })?;
+        (
+            build_recalc_sheets(ses),
+            ses.archive_cache.clone(),
+            ses.active_base_bytes_ref(),
+        )
+    };
+
+    let mut base_bytes_cache: Option<Arc<Vec<u8>>> = None;
+    let mut maps: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
+    for meta in &sheets {
+        if let Some(cells) =
+            load_recalc_sheet(meta, cache.as_deref(), &active_base, &mut base_bytes_cache)
+        {
+            maps.insert(meta.sheet_id.clone(), cells);
+        }
+    }
+
+    let max_passes = sheets.len().max(1) + 1;
+    for _ in 0..max_passes {
+        let mut changed_any = false;
+        for meta in &sheets {
+            let Some(current) = maps.get(&meta.sheet_id) else {
+                continue;
+            };
+            let mut other_sheets: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
+            for other in &sheets {
+                if other.sheet_id == meta.sheet_id {
+                    continue;
+                }
+                if let Some(cells) = maps.get(&other.sheet_id) {
+                    other_sheets.insert(other.name.clone(), cells.clone());
+                }
+            }
+            let mut eval_cells = current.clone();
+            crate::doc::xlsx_formula::evaluate_sheet_cells_with_workbook(
+                &mut eval_cells,
+                &other_sheets,
+            );
+            let Some(target) = maps.get_mut(&meta.sheet_id) else {
+                continue;
+            };
+            for (coord, evaluated) in eval_cells {
+                if let Some(cell) = target.get_mut(&coord) {
+                    if cell.value != evaluated.value || cell.cache_state != evaluated.cache_state {
+                        cell.value = evaluated.value;
+                        cell.cache_state = evaluated.cache_state;
+                        changed_any = true;
+                    }
+                }
+            }
+        }
+        if !changed_any {
+            break;
+        }
+    }
+
+    let mut caches = HashMap::new();
+    for (sheet_id, coords) in dirty {
+        let Some(cells) = maps.get(sheet_id) else {
+            continue;
+        };
+        for (row, col) in coords {
+            let Some(cell) = cells.get(&(*row, *col)) else {
+                continue;
+            };
+            if cell.formula.is_none() {
+                continue;
+            }
+            if matches!(
+                cell.cache_state,
+                Some(FormulaCacheState::Verified) | Some(FormulaCacheState::Error)
+            ) {
+                caches.insert((sheet_id.clone(), *row, *col), cell.value.clone());
+            }
+        }
+    }
+    Ok(caches)
 }
 
 fn load_recalc_sheet(
@@ -961,6 +1066,7 @@ pub fn recalculate_session(
     let mut unsupported_formulas = 0usize;
     let mut error_formulas = 0usize;
     let mut truncated = sheets.len() > RECALC_SHEET_LIMIT;
+    let mut maps: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
 
     for sheet in sheets.iter().take(RECALC_SHEET_LIMIT) {
         // WP-2.2：全表重算是长操作，逐表做无锁取消检查——被更新的请求取代时立即止损，
@@ -995,21 +1101,11 @@ pub fn recalculate_session(
             end_col.saturating_sub(1),
             budget,
         ) {
-            Ok(mut range) => {
+            Ok(range) => {
                 truncated = truncated || range.truncated;
                 scanned_cells += range.cells.len();
                 scanned_sheets += 1;
-                crate::doc::xlsx_formula::evaluate_sheet_cells(&mut range.cells);
-                for cell in range.cells.values() {
-                    if cell.formula.is_none() {
-                        continue;
-                    }
-                    match cell.cache_state {
-                        Some(FormulaCacheState::Verified) => verified_formulas += 1,
-                        Some(FormulaCacheState::Error) => error_formulas += 1,
-                        _ => unsupported_formulas += 1,
-                    }
-                }
+                maps.insert(sheet.sheet_id.clone(), range.cells);
             }
             Err(error) => {
                 if scanned_sheets == 0 {
@@ -1017,6 +1113,59 @@ pub fn recalculate_session(
                 }
                 truncated = true;
                 break;
+            }
+        }
+    }
+
+    // 跨表公式必须用整工作簿上下文求值；逐表 `evaluate_sheet_cells` 会把其他表引用算成旧值/0。
+    let max_passes = sheets.len().max(1) + 1;
+    for _ in 0..max_passes {
+        let mut changed_any = false;
+        for sheet in sheets.iter().take(RECALC_SHEET_LIMIT) {
+            let Some(current) = maps.get(&sheet.sheet_id) else {
+                continue;
+            };
+            let mut other_sheets: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
+            for other in sheets.iter().take(RECALC_SHEET_LIMIT) {
+                if other.sheet_id == sheet.sheet_id {
+                    continue;
+                }
+                if let Some(cells) = maps.get(&other.sheet_id) {
+                    other_sheets.insert(other.name.clone(), cells.clone());
+                }
+            }
+            let mut eval_cells = current.clone();
+            crate::doc::xlsx_formula::evaluate_sheet_cells_with_workbook(
+                &mut eval_cells,
+                &other_sheets,
+            );
+            let Some(target) = maps.get_mut(&sheet.sheet_id) else {
+                continue;
+            };
+            for (coord, evaluated) in eval_cells {
+                if let Some(cell) = target.get_mut(&coord) {
+                    if cell.value != evaluated.value || cell.cache_state != evaluated.cache_state {
+                        cell.value = evaluated.value;
+                        cell.cache_state = evaluated.cache_state;
+                        changed_any = true;
+                    }
+                }
+            }
+        }
+        if !changed_any {
+            break;
+        }
+    }
+
+    for cells in maps.values() {
+        for cell in cells.values() {
+            if cell.formula.is_none() {
+                continue;
+            }
+            match cell.cache_state {
+                Some(FormulaCacheState::Verified) => verified_formulas += 1,
+                Some(FormulaCacheState::Error) => error_formulas += 1,
+                _ => unsupported_formulas += 1,
             }
         }
     }

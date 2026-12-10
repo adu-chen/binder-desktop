@@ -219,6 +219,9 @@
 /* 预览缩放（视图态，PRV-TOOLBAR-ADAPTIVE-01）：CSS zoom 施加于 body 容器，仅 image/table 生效；
    pdf 由 iframe 内 WKWebView 原生查看器控制，不施加（不承诺伪能力）。 */
 .prv-body { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; background: var(--canvas-bg); zoom: var(--prv-zoom, 1); }
+/* XLSX 只读预览：Canvas 自身负责滚动，宿主必须占满宽度，否则 flex 居中会按内容宽度收缩并截断右侧列。 */
+.prv-body.prv-body-sheet { display: block; overflow: hidden; }
+.prv-body.prv-body-sheet > .sheet-editor { width: 100%; height: 100%; }
 .prv-body .muted { padding: var(--sp-6); }
 .prv-error { color: var(--accent-text); font-size: 13px; padding: var(--sp-6); max-width: 80%; text-align: center; }
 .prv-frame { width: 100%; height: 100%; border: none; background: var(--bg-card); }
