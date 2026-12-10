@@ -218,6 +218,8 @@ export function PptxEditor({ path }: { path: string }) {
   const [rustSnap, setRustSnap] = useState<PptxSessionSnapshot | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [savedOnce, setSavedOnce] = useState(false);
+  // DEF-R2-P2-02: brief 已保存 confirmation after a successful ⌘S.
+  const [justSaved, setJustSaved] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -266,6 +268,7 @@ export function PptxEditor({ path }: { path: string }) {
   const [stageViewport, setStageViewport] = useState<{ w: number; h: number } | null>(null);
   const [unsavedHighlightOn, setUnsavedHighlightOn] = useState(false);
   const [focusedUnsavedId, setFocusedUnsavedId] = useState<string | null>(null);
+  const inlineCommitRef = useRef<(() => Promise<void>) | null>(null);
   const savedBaselineRef = useRef<
     Map<string, { text: string; x: number; y: number; cx: number; cy: number; rot: number }>
   >(new Map());
@@ -1236,10 +1239,13 @@ export function PptxEditor({ path }: { path: string }) {
   const handleSave = useCallback(async () => {
     if (!getPptxV2Session(path) || isExternalSessionSaving(path)) return;
     setErrorMsg(null);
+    // Flush the in-canvas textarea draft first so ⌘S saves exactly what the user sees.
+    await inlineCommitRef.current?.();
     const outcome = await saveExternalSession(path);
     if (!isMountedRef.current) return;
     if (outcome.ok) {
       setSavedOnce(true);
+      setJustSaved(true);
       setRustSnap((prev) => {
         if (prev) {
           const nextBase = new Map<string, { text: string; x: number; y: number; cx: number; cy: number; rot: number }>();
@@ -1677,6 +1683,10 @@ export function PptxEditor({ path }: { path: string }) {
   };
 
   const isDirty = Boolean(rustSnap?.dirty ?? v2Session?.dirty);
+
+  useEffect(() => {
+    if (isDirty) setJustSaved(false);
+  }, [isDirty]);
   const tabState = saving ? "saving" : isDirty ? "dirty" : savedOnce ? "saved" : "normal";
   const fileName = path.split("/").pop() ?? path;
 
@@ -1902,6 +1912,7 @@ export function PptxEditor({ path }: { path: string }) {
         contextTab={contextTab}
         isDirty={isDirty}
         saving={saving}
+        justSaved={justSaved}
         undoDepth={rustSnap?.undoDepth ?? 0}
         redoDepth={rustSnap?.redoDepth ?? 0}
         slideIndex={safeIndex}
@@ -2234,7 +2245,8 @@ export function PptxEditor({ path }: { path: string }) {
                 onMultiSelectedKeysChange={setMultiSelectedKeys}
                 onGroupObjects={groupSelectedObjects}
                 onUngroupObjects={ungroupSelectedObject}
-                onCommitOps={(ops) => void commitOps(ops)}
+                onCommitOps={commitOps}
+                commitEditingRef={inlineCommitRef}
                 onAcceptAiCard={(diffId) => resolvePptxCard(diffId, "accept")}
                 onRejectAiCard={(diffId) => resolvePptxCard(diffId, "reject")}
                 formatPainterActive={formatPainterSource !== null}

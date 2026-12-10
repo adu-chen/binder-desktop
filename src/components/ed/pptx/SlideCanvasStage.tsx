@@ -183,6 +183,7 @@ export function SlideCanvasStage({
   onGroupObjects,
   onUngroupObjects,
   onCommitOps,
+  commitEditingRef,
   onAcceptAiCard,
   onRejectAiCard,
   formatPainterActive = false,
@@ -223,7 +224,9 @@ export function SlideCanvasStage({
   onMultiSelectedKeysChange?: (keys: string[]) => void;
   onGroupObjects?: () => void;
   onUngroupObjects?: () => void;
-  onCommitOps: (ops: PptxOp[]) => void;
+  onCommitOps: (ops: PptxOp[]) => void | Promise<void>;
+  /** Host handle: flush the active inline text draft before saving (DEF-R2-P2-02). */
+  commitEditingRef?: { current: (() => Promise<void>) | null };
   onAcceptAiCard?: (diffId: string) => void;
   onRejectAiCard?: (diffId: string) => void;
   /** Format painter armed: the next object click receives the captured fill/stroke/text style. */
@@ -589,17 +592,31 @@ export function SlideCanvasStage({
     setEditingDraft(obj.text ?? "");
   };
 
-  const commitInlineEdit = (obj: SlideObjectProjection) => {
+  const commitInlineEdit = async (obj: SlideObjectProjection) => {
     const nextVal = editingDraft;
     setEditingKey(null);
     if (nextVal !== (obj.text ?? "")) {
       const displayEl = findMatchingSlideElement(displaySlide.elements, obj);
       const ops = buildSurgicalTextOps(obj, displayEl, nextVal);
       if (ops.length > 0) {
-        onCommitOps(ops);
+        await onCommitOps(ops);
       }
     }
   };
+
+  // DEF-R2-P2-02: the host flushes the pending inline draft before ⌘S so the save snapshot
+  // always includes the characters currently visible in the textarea.
+  useEffect(() => {
+    if (!commitEditingRef) return;
+    commitEditingRef.current = async () => {
+      if (!editingKey) return;
+      const target = objects.find((object) => objectKey(object) === editingKey);
+      if (target) await commitInlineEdit(target);
+    };
+    return () => {
+      if (commitEditingRef) commitEditingRef.current = null;
+    };
+  }, [commitEditingRef, editingKey, editingDraft, objects, displaySlide, onCommitOps]);
 
   // Apply a character-formatting patch to the textarea's current selection (or current word
   // when collapsed) via `set_run_text_style`. The quick-bar intercepts mousedown so the
@@ -1054,10 +1071,10 @@ export function SlideCanvasStage({
                           setEditingKey(null);
                         } else if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
                           ev.preventDefault();
-                          commitInlineEdit(obj);
+                          void commitInlineEdit(obj);
                         }
                       }}
-                      onBlur={() => commitInlineEdit(obj)}
+                      onBlur={() => void commitInlineEdit(obj)}
                       style={{
                         position: "absolute",
                         inset: 0,

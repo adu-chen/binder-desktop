@@ -503,6 +503,7 @@ export function PptxRibbon({
   contextTab,
   isDirty,
   saving,
+  justSaved = false,
   undoDepth,
   redoDepth,
   slideIndex,
@@ -565,6 +566,8 @@ export function PptxRibbon({
   contextTab: PptxContextTab | null;
   isDirty: boolean;
   saving: boolean;
+  /** DEF-R2-P2-02: show the 已保存 confirmation until the next edit. */
+  justSaved?: boolean;
   undoDepth: number;
   redoDepth: number;
   slideIndex: number;
@@ -1199,6 +1202,10 @@ export function PptxRibbon({
           ) : isDirty ? (
             <span className="ed-rb-save-state" role="status" title={fileName}>
               未保存
+            </span>
+          ) : justSaved ? (
+            <span className="ed-rb-save-state saved" role="status" title={fileName}>
+              已保存
             </span>
           ) : null}
 
