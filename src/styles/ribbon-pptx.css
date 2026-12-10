@@ -55,19 +55,28 @@
   background: var(--bg-page);
 }
 .pptx-i9.pptx-i9 {
-  width: 86px;
+  /* DEF-R3-P3-01: the layout trigger is two lines inside the fixed 22px ribbon row.
+     Compact line boxes + zero vertical padding keep the subtitle off the clipped bottom edge. */
+  width: 94px;
+  height: var(--rb-row-h);
+  box-sizing: border-box;
   flex-direction: column;
+  justify-content: center;
   gap: 0px;
-  padding: 2px 4px;
+  padding: 0 4px;
+  line-height: 1;
+  overflow: hidden;
   list-style: none;
 }
 .pptx-i10.pptx-i10 {
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 11px;
   font-weight: 600;
 }
 .pptx-i11.pptx-i11 {
-  font-size: 9px;
-  max-width: 80px;
+  font-size: 8px;
+  line-height: 9px;
+  max-width: 86px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
