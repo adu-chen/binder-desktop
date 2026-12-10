@@ -232,11 +232,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.SYS.frontend_owned).toBe(8); // 2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx（BR-SYS-DATA-017）；此前新增 SettingsPlaceholders.test.tsx、themeStore.test.ts、binderEvents.test.ts
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(127); // 2026-12-10：SYS-IC-W1 新增 CommandRegistry/右键菜单/浮窗菜单命令用例 +6（121→127）；2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx +5（116→121）；此前 +2 设置页渲染、+1 themeStore、+2 binderEvents；2026-12-07：AG-EMB-01 +6（96→102）；Wave 6 +1；Wave 5 +3。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(129); // 2026-12-10：SYS-IC-03 新增 TabStrip 右键与 Mod+1..9 用例 +2（127→129）；SYS-IC-W1 新增 CommandRegistry/右键菜单/浮窗菜单命令用例 +6（121→127）；2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx +5（116→121）；此前 +2 设置页渲染、+1 themeStore、+2 binderEvents；2026-12-07：AG-EMB-01 +6（96→102）；Wave 6 +1；Wave 5 +3。
     expect(inventory.modules.WS.frontend_owned).toBe(3); // 2026-12-09：L0-2 新增 workspaceService.switch.test.ts（BR-WS-STATE-010 覆盖）
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(61); // 2026-12-09：+2 工作区切换事务用例（BR-WS-STATE-010）；2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(65); // 2026-12-10：WS-IC-04 文件树三面右键菜单 +4（61→65）；2026-12-09：+2 工作区切换事务用例（BR-WS-STATE-010）；2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')
@@ -244,7 +244,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(3); // 2026-12-09：外部会话 4a7cd9db 合并 AG 测试套件（4→3）
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(253); // 2026-12-09：外部会话 4a7cd9db 合并 AG 测试套件后按实际 inventory 校正（262→253）；此前：AG-TASK-RESUME-FORK-01 显式续跑用例 +1（261→262）；AG-SESSION-COMPACT-LLM-01 手动压缩 LLM/降级/传参用例 +4（257→261）；按实际 inventory 校正 256→257（悬浮窗用例净 +3，254→257）；Agent 独立悬浮窗与打开态对齐 +3；AG-SESSION-UX-FORK-01 上下文胶囊/压缩保留/分支谱系 +3（251→254）、会话上下文预算快照用例 +1（250→251）；2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(256); // 2026-12-10：AG-IC-05 右键菜单 +3（253→256）；2026-12-09：外部会话 4a7cd9db 合并 AG 测试套件后按实际 inventory 校正（262→253）；此前：AG-TASK-RESUME-FORK-01 显式续跑用例 +1（261→262）；AG-SESSION-COMPACT-LLM-01 手动压缩 LLM/降级/传参用例 +4（257→261）；按实际 inventory 校正 256→257（悬浮窗用例净 +3，254→257）；Agent 独立悬浮窗与打开态对齐 +3；AG-SESSION-UX-FORK-01 上下文胶囊/压缩保留/分支谱系 +3（251→254）、会话上下文预算快照用例 +1（250→251）；2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
     expect(inventory.modules.PRV.frontend_owned).toBe(4); // 2026-12-09：新增 lzcomp.test.ts（BR-PRV-DATA-006）
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')

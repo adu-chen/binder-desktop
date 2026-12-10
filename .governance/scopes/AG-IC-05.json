@@ -1,0 +1,30 @@
+{
+  "id": "AG-IC-05",
+  "owner_module": "AG",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 AG-IC-05（AUD-INTERACTION-CHROME-01 P0-3 / W4 IC-10）；基线 c246e2d8 已提供统一右键原语。",
+  "issue_trace": ".governance/issues/AG-IC-05.md",
+  "scope_reason": "Agent 消息气泡/代码块/会话列表接入统一右键菜单：选区复制、整条复制、代码复制与阻止冒泡、会话切换/浮窗聚焦/关闭/删除（运行中禁用）。",
+  "allowed_files": [
+    ".governance/scopes/AG-IC-05.json",
+    ".governance/issues/AG-IC-05.md",
+    ".governance/active_scope.json",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/CodeBlock.tsx",
+    "src/components/ag/AgentSessionsPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/components/ui/**",
+    "src/shell/**",
+    "src-tauri/**",
+    "src/components/ag/Composer.tsx"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

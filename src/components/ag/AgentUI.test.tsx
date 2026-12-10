@@ -21,6 +21,7 @@ import { modelKey, modelStore } from "../../store/modelStore";
 import { MessageList } from "./MessageList";
 import { MessageFlow } from "./MessageFlow";
 import { TaskRunDock } from "./TaskRunDock";
+import { CodeBlock } from "./CodeBlock";
 import { ToolCallCard } from "./ToolCallCard";
 import { DeliverablesCard, parseDeliverablesResult } from "./DeliverablesCard";
 import { ByokSetupCard, parseInteractiveCardResult } from "./ByokSetupCard";
@@ -3468,5 +3469,96 @@ describe("AG-TASK-RESUME-FORK-01 · 中断任务显式续跑", () => {
       targetSessionId: sessionId,
       continuation: { taskRunId: "task-resume-1" },
     });
+  });
+});
+
+describe("AG-IC-05 · Agent 统一右键菜单", () => {
+  it("opens the agent.message surface, copies selection and whole message", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, {
+      id: "m-ctx",
+      role: "user",
+      content: "右键菜单测试文本",
+    } as Parameters<typeof agStore.pushMessage>[1]);
+    const { container } = render(<MessageList />);
+    const row = container.querySelector(".msg-user") as HTMLElement;
+    const body = row.querySelector(".msg-body") as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    const selection = window.getSelection() as Selection;
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    fireEvent.contextMenu(row, { clientX: 12, clientY: 18 });
+    fireEvent.mouseDown(await screen.findByText("复制所选内容"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("右键菜单测试文本"));
+
+    fireEvent.contextMenu(row, { clientX: 12, clientY: 18 });
+    fireEvent.mouseDown(await screen.findByText("复制整条消息"));
+    await waitFor(() => expect(writeText.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("opens the agent.codeblock surface, blocks bubbling and copies code", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const parentMenu = vi.fn();
+    const { container } = render(
+      <div onContextMenu={parentMenu}>
+        <CodeBlock code={"const a = 1;"} language="ts" />
+      </div>,
+    );
+    const block = container.querySelector(".msg-codeblock") as HTMLElement;
+    fireEvent.contextMenu(block, { clientX: 5, clientY: 6 });
+    expect(parentMenu).not.toHaveBeenCalled();
+    expect(await screen.findByText("复制全部代码")).toBeTruthy();
+    expect(screen.queryByText("复制所选代码")).toBeNull();
+
+    const codeElement = block.querySelector("code") as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(codeElement);
+    const selection = window.getSelection() as Selection;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent.contextMenu(block, { clientX: 5, clientY: 6 });
+    fireEvent.mouseDown(await screen.findByText("复制所选代码"));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(writeText.mock.calls[0][0]).toContain("const a = 1;");
+  });
+
+  it("opens the agent.session surface and disables delete for a running session", async () => {
+    act(() => {
+      agStore.hydrateSessions(
+        [
+          {
+            id: "s-ic05-session",
+            title: "IC05 会话",
+            mode: "edit",
+            messages: [],
+            toolCalls: [],
+            createdAt: 1,
+            archived: false,
+            turnsLoaded: true,
+          },
+        ],
+        "s-ic05-session",
+      );
+      agStore.setActiveTurn("s-ic05-session", "turn-ic05");
+    });
+    render(<AgentSessionsPanel />);
+    const items = Array.from(document.querySelectorAll(".agsessions-item")) as HTMLElement[];
+    const item = items.find((element) => element.textContent?.includes("IC05 会话")) as HTMLElement;
+    fireEvent.contextMenu(item, { clientX: 8, clientY: 9 });
+    expect(await screen.findByText("切换到此会话")).toBeTruthy();
+    expect(screen.getByText("关闭会话")).toBeTruthy();
+    const deleteButton = screen.getByText("删除会话").closest("button");
+    expect(deleteButton?.getAttribute("aria-disabled")).toBe("true");
   });
 });

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { agStore, useAgStoreSelector } from "../../store/agStore";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import {
@@ -11,6 +11,8 @@ import {
   closeAgentSessionWindow,
   focusAgentSessionWindow,
 } from "../../services/agentFloatBridge";
+import { registerCommands, type CommandDef } from "../../services/commandRegistry";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
 
 interface SessionItemMeta {
   id: string;
@@ -208,6 +210,84 @@ export function AgentSessionsPanel({ onSessionActivated }: AgentSessionsPanelPro
     onSessionActivated?.();
   }
 
+  const sessionMenuTargetRef = useRef<{ id: string; title: string } | null>(null);
+  const sessionMenuActionsRef = useRef({
+    floating: floatingSessionIds,
+    running: runningSessionIds,
+    select: handleSelectSession,
+    close: handleCloseSessionWindow,
+    requestDelete: requestDeleteSession,
+  });
+  sessionMenuActionsRef.current = {
+    floating: floatingSessionIds,
+    running: runningSessionIds,
+    select: handleSelectSession,
+    close: handleCloseSessionWindow,
+    requestDelete: requestDeleteSession,
+  };
+  const [sessionMenu, setSessionMenu] = useState<{ x: number; y: number; sessionId: string } | null>(null);
+
+  useEffect(() => {
+    const commands: CommandDef[] = [
+      {
+        id: "ag.session.switch",
+        label: "切换到此会话",
+        category: "navigation",
+        scope: "agent",
+        contextMenus: [{ surface: "agent.session", group: "session", order: 10 }],
+        run: (ctx) => {
+          const sessionId = typeof ctx.sessionId === "string" ? ctx.sessionId : "";
+          if (sessionId) sessionMenuActionsRef.current.select(sessionId);
+        },
+      },
+      {
+        id: "ag.session.focus_floating",
+        label: "聚焦独立浮窗",
+        category: "window",
+        scope: "agent",
+        when: (ctx) => ctx.floating === true,
+        contextMenus: [{ surface: "agent.session", group: "session", order: 20 }],
+        run: (ctx) => {
+          const sessionId = typeof ctx.sessionId === "string" ? ctx.sessionId : "";
+          if (sessionId) void focusAgentSessionWindow(sessionId).catch(() => {});
+        },
+      },
+      {
+        id: "ag.session.close",
+        label: "关闭会话",
+        category: "window",
+        scope: "agent",
+        contextMenus: [{ surface: "agent.session", group: "session", order: 30 }],
+        run: (ctx) => {
+          const sessionId = typeof ctx.sessionId === "string" ? ctx.sessionId : "";
+          if (sessionId) sessionMenuActionsRef.current.close(sessionId);
+        },
+      },
+      {
+        id: "ag.session.delete",
+        label: "删除会话",
+        category: "file",
+        scope: "agent",
+        danger: true,
+        disabled: (ctx) => ctx.running === true,
+        contextMenus: [{ surface: "agent.session", group: "danger", order: 10 }],
+        run: () => {
+          const target = sessionMenuTargetRef.current;
+          if (!target) return;
+          sessionMenuActionsRef.current.requestDelete(target.id, target.title);
+        },
+      },
+    ];
+    return registerCommands(commands);
+  }, []);
+
+  const openSessionMenu = (event: ReactMouseEvent<HTMLDivElement>, session: SessionItemMeta) => {
+    event.preventDefault();
+    event.stopPropagation();
+    sessionMenuTargetRef.current = { id: session.id, title: session.title };
+    setSessionMenu({ x: event.clientX, y: event.clientY, sessionId: session.id });
+  };
+
   return (
     <div className="agsessions" data-ui-target="agent-sessions-panel">
       <div className="filetree-hd agsessions-hd">
@@ -295,6 +375,7 @@ export function AgentSessionsPanel({ onSessionActivated }: AgentSessionsPanelPro
                 <div
                   role="listitem"
                   className={`agsessions-item${isDocked ? " is-docked" : ""}${isFloating ? " is-floating" : ""}`}
+                  onContextMenu={(event) => openSessionMenu(event, s)}
                   draggable
                   onDragStart={(e) => {
                     const liveSession = agStore
@@ -428,6 +509,21 @@ export function AgentSessionsPanel({ onSessionActivated }: AgentSessionsPanelPro
       <p className="muted agsessions-note">
         点击任意会话在右侧打开，悬浮窗口可并行保持独立运行
       </p>
+      {sessionMenu && (
+        <SurfaceContextMenu
+          surface="agent.session"
+          context={{
+            sessionId: sessionMenu.sessionId,
+            floating: floatingSessionIds.includes(sessionMenu.sessionId),
+            running: runningSessionIds.includes(sessionMenu.sessionId),
+            title: sessionMenuTargetRef.current?.title ?? "",
+          }}
+          x={sessionMenu.x}
+          y={sessionMenu.y}
+          onClose={() => setSessionMenu(null)}
+          ariaLabel="会话操作"
+        />
+      )}
     </div>
   );
 }

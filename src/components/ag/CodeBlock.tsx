@@ -1,5 +1,7 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { SecretMaskedText } from "./SecretMask";
+import { registerCommands } from "../../services/commandRegistry";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
 
 const STREAMING_LINE_GROUP_SIZE = 32;
 const TOKENIZE_MAX_LINE_LENGTH = 1000;
@@ -194,6 +196,41 @@ const HighlightedLineGroup = memo(function HighlightedLineGroup({
   );
 });
 
+
+/** 代码块右键菜单：模块级单例注册，避免每个代码块重复注册同名命令。 */
+const codeMenuTarget: { current: { code: string; selectionText: string } | null } = { current: null };
+let codeMenuCommandsRegistered = false;
+function ensureCodeMenuCommands(): void {
+  if (codeMenuCommandsRegistered) return;
+  codeMenuCommandsRegistered = true;
+  registerCommands([
+    {
+      id: "ag.codeblock.copy_selection",
+      label: "复制所选代码",
+      category: "edit",
+      scope: "agent",
+      shortcut: "Mod+C",
+      when: (ctx) => Boolean(ctx.selectionText),
+      contextMenus: [{ surface: "agent.codeblock", group: "copy", order: 10 }],
+      run: () => {
+        const text = codeMenuTarget.current?.selectionText ?? "";
+        if (text) void navigator.clipboard?.writeText(text);
+      },
+    },
+    {
+      id: "ag.codeblock.copy_all",
+      label: "复制全部代码",
+      category: "edit",
+      scope: "agent",
+      contextMenus: [{ surface: "agent.codeblock", group: "copy", order: 20 }],
+      run: () => {
+        const text = codeMenuTarget.current?.code ?? "";
+        if (text) void navigator.clipboard?.writeText(text);
+      },
+    },
+  ]);
+}
+
 export const CodeBlock = memo(function CodeBlock({
   code,
   language,
@@ -207,10 +244,27 @@ export const CodeBlock = memo(function CodeBlock({
   const visible = useViewportVisible(wrapRef);
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const [codeMenu, setCodeMenu] = useState<{ x: number; y: number; selectionText: string } | null>(null);
 
-  useEffect(() => () => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  useEffect(() => {
+    ensureCodeMenuCommands();
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
   }, []);
+
+  const openCodeMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const selection = window.getSelection();
+    const selectionText = selection
+      && selection.anchorNode
+      && wrapRef.current?.contains(selection.anchorNode)
+      ? selection.toString()
+      : "";
+    codeMenuTarget.current = { code, selectionText };
+    setCodeMenu({ x: event.clientX, y: event.clientY, selectionText });
+  };
 
   const normalizedLang = language ? (LANG_ALIASES.get(language.toLowerCase()) ?? "") : "";
 
@@ -238,7 +292,12 @@ export const CodeBlock = memo(function CodeBlock({
   const shouldHighlight = !streaming && visible && Boolean(normalizedLang);
 
   return (
-    <div className="msg-codeblock" ref={wrapRef} data-streaming={streaming ? "true" : "false"}>
+    <div
+      className="msg-codeblock"
+      ref={wrapRef}
+      data-streaming={streaming ? "true" : "false"}
+      onContextMenu={openCodeMenu}
+    >
       <div className="msg-code-head">
         <span className="msg-code-lang">{language || "text"}</span>
         <button
@@ -263,6 +322,16 @@ export const CodeBlock = memo(function CodeBlock({
           ))}
         </code>
       </pre>
+      {codeMenu && (
+        <SurfaceContextMenu
+          surface="agent.codeblock"
+          context={{ selectionText: codeMenu.selectionText }}
+          x={codeMenu.x}
+          y={codeMenu.y}
+          onClose={() => setCodeMenu(null)}
+          ariaLabel="代码操作"
+        />
+      )}
     </div>
   );
 });

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useFocusTrap } from "../ui/focusTrap";
 import { shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
 import { selectBoundSession, useAgentWindowMode, useBoundSessionIdOverride } from "./AgentSessionContext";
@@ -19,6 +19,8 @@ import { startTurn, continueSavedResourceGroup, inspectTurnEffects, acknowledgeE
 import { currentActionLabel, isWaitingAction, selectTaskRunForSession } from "./taskRunView";
 import { parseSteerUserContent, splitFriendlyError } from "./toolLabels";
 import { useChatScrollFollow } from "./useChatScrollFollow";
+import { registerCommands, type CommandDef } from "../../services/commandRegistry";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
 import { SecretMaskedText } from "./SecretMask";
 
 const LONG_HISTORY_THRESHOLD = 80;
@@ -139,6 +141,56 @@ export function MessageList() {
       retryingRef.current = false;
       setRetrying(null);
     }
+  };
+
+  const messageMenuTargetRef = useRef<{ messageId: string; wholeText: string; selectionText: string } | null>(null);
+  const [messageMenu, setMessageMenu] = useState<{ x: number; y: number; selectionText: string } | null>(null);
+
+  useEffect(() => {
+    const commands: CommandDef[] = [
+      {
+        id: "ag.message.copy_selection",
+        label: "复制所选内容",
+        category: "edit",
+        scope: "agent",
+        shortcut: "Mod+C",
+        when: (ctx) => Boolean(ctx.selectionText),
+        contextMenus: [{ surface: "agent.message", group: "copy", order: 10 }],
+        run: () => {
+          const selection = messageMenuTargetRef.current?.selectionText ?? "";
+          if (selection) void navigator.clipboard?.writeText(selection);
+        },
+      },
+      {
+        id: "ag.message.copy_all",
+        label: "复制整条消息",
+        category: "edit",
+        scope: "agent",
+        contextMenus: [{ surface: "agent.message", group: "copy", order: 20 }],
+        run: () => {
+          const target = messageMenuTargetRef.current;
+          if (target?.wholeText) void copyMessagesText(target.messageId, target.wholeText);
+        },
+      },
+    ];
+    return registerCommands(commands);
+  }, []);
+
+  const openMessageMenu = (event: ReactMouseEvent<HTMLDivElement>, message: ChatMessage) => {
+    event.preventDefault();
+    const selection = window.getSelection();
+    const rawSelection = selection?.toString() ?? "";
+    const selectionText = selection
+      && selection.anchorNode
+      && event.currentTarget.contains(selection.anchorNode)
+      ? rawSelection
+      : "";
+    messageMenuTargetRef.current = {
+      messageId: message.id,
+      wholeText: messageTextContent(message),
+      selectionText,
+    };
+    setMessageMenu({ x: event.clientX, y: event.clientY, selectionText });
   };
 
   const copyMessagesText = async (targetId: string, text: string) => {
@@ -484,7 +536,10 @@ export function MessageList() {
               <span>自动继续</span>
             </div>
           )}
-          <div className={`msg msg-${m.role}${m.error ? " msg-error" : ""}`}>
+          <div
+            className={`msg msg-${m.role}${m.error ? " msg-error" : ""}`}
+            onContextMenu={(event) => openMessageMenu(event, m)}
+          >
             {m.role === "assistant" ? (
               <>
                 {m.error ? (
@@ -680,6 +735,16 @@ export function MessageList() {
       )}
 
       <div ref={endRef} />
+      {messageMenu && (
+        <SurfaceContextMenu
+          surface="agent.message"
+          context={{ selectionText: messageMenu.selectionText }}
+          x={messageMenu.x}
+          y={messageMenu.y}
+          onClose={() => setMessageMenu(null)}
+          ariaLabel="消息操作"
+        />
+      )}
     </div>
   );
 }
