@@ -8,6 +8,8 @@ export interface FormulaBarProps {
   onCommit: (nextValue: string) => void;
   onCancel: () => void;
   onJumpToAddress: (rawAddress: string) => boolean;
+  /** 名称框跳转完成且 blur 后回调（宿主用于把焦点归还网格）。 */
+  onAfterJump?: () => void;
   onFocusEdit: () => void;
   /** WP-2.4B-5：跨表 Point Mode 时由编辑器接管焦点，继续在公式栏输入。 */
   textareaRef?: Ref<HTMLTextAreaElement>;
@@ -26,6 +28,7 @@ export function FormulaBar({
   onCommit,
   onCancel,
   onJumpToAddress,
+  onAfterJump,
   onFocusEdit,
   textareaRef,
   onCaretChange,
@@ -73,6 +76,7 @@ export function FormulaBar({
             if (!ok) setNameInput(addressLabel);
             setNameEditing(false);
             e.currentTarget.blur();
+            onAfterJump?.();
           } else if (e.key === "Escape") {
             e.preventDefault();
             setNameInput(addressLabel);

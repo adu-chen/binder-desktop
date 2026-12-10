@@ -36,8 +36,8 @@ export interface GridRange {
  * boundary: in=SheetDataModel | out=LayoutIndexInstance | does_not=own_decision
  */
 export class LayoutIndex {
-  readonly rowCount: number;
-  readonly colCount: number;
+  private _rowCount: number;
+  private _colCount: number;
   private rowHeights: Float32Array;
   private colWidths: Float32Array;
   private rowPrefix: Float64Array;
@@ -60,31 +60,74 @@ export class LayoutIndex {
     freezeCols?: number;
     zoom?: number;
   }) {
-    this.rowCount = Math.max(100, opts.rowCount);
-    this.colCount = Math.max(26, opts.colCount);
+    this._rowCount = Math.max(100, opts.rowCount);
+    this._colCount = Math.max(26, opts.colCount);
     this.hiddenRows = new Set(opts.hiddenRows ?? []);
     this.hiddenCols = new Set(opts.hiddenCols ?? []);
-    this._freezeRows = Math.max(0, Math.min(this.rowCount - 1, opts.freezeRows ?? 0));
-    this._freezeCols = Math.max(0, Math.min(this.colCount - 1, opts.freezeCols ?? 0));
+    this._freezeRows = Math.max(0, Math.min(this._rowCount - 1, opts.freezeRows ?? 0));
+    this._freezeCols = Math.max(0, Math.min(this._colCount - 1, opts.freezeCols ?? 0));
     this._zoom = Math.max(0.25, Math.min(4.0, opts.zoom ?? 1));
 
-    this.rowHeights = new Float32Array(this.rowCount);
-    this.colWidths = new Float32Array(this.colCount);
-    this.rowPrefix = new Float64Array(this.rowCount + 1);
-    this.colPrefix = new Float64Array(this.colCount + 1);
+    this.rowHeights = new Float32Array(this._rowCount);
+    this.colWidths = new Float32Array(this._colCount);
+    this.rowPrefix = new Float64Array(this._rowCount + 1);
+    this.colPrefix = new Float64Array(this._colCount + 1);
 
-    for (let r = 0; r < this.rowCount; r += 1) {
+    for (let r = 0; r < this._rowCount; r += 1) {
       const raw = opts.rowHeights?.[String(r)];
       const h = raw ? Math.max(MIN_ROW_HEIGHT, Math.min(MAX_ROW_HEIGHT, raw)) : DEFAULT_ROW_HEIGHT;
       this.rowHeights[r] = h;
     }
-    for (let c = 0; c < this.colCount; c += 1) {
+    for (let c = 0; c < this._colCount; c += 1) {
       const raw = opts.colWidths?.[String(c)];
       const w = raw ? Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, raw)) : DEFAULT_COL_WIDTH;
       this.colWidths[c] = w;
     }
     this.rebuildRowPrefix(0);
     this.rebuildColPrefix(0);
+  }
+
+  get rowCount(): number {
+    return this._rowCount;
+  }
+
+  get colCount(): number {
+    return this._colCount;
+  }
+
+  /**
+   * 动态扩容：当需要的行/列数达到当前容量时，按 +100 行 / +20 列平滑扩展。
+   * 保留既有行高、列宽、隐藏行列、冻结边界与缩放；返回是否实际扩容。
+   */
+  ensureCapacity(minRows: number, minCols: number): boolean {
+    const requiredRows = Math.max(0, Math.floor(minRows));
+    const requiredCols = Math.max(0, Math.floor(minCols));
+    const nextRows =
+      requiredRows >= this._rowCount
+        ? Math.max(this._rowCount + 100, requiredRows + 100)
+        : this._rowCount;
+    const nextCols =
+      requiredCols >= this._colCount
+        ? Math.max(this._colCount + 20, requiredCols + 20)
+        : this._colCount;
+    if (nextRows === this._rowCount && nextCols === this._colCount) return false;
+
+    const nextRowHeights = new Float32Array(nextRows);
+    nextRowHeights.fill(DEFAULT_ROW_HEIGHT);
+    nextRowHeights.set(this.rowHeights);
+    const nextColWidths = new Float32Array(nextCols);
+    nextColWidths.fill(DEFAULT_COL_WIDTH);
+    nextColWidths.set(this.colWidths);
+
+    this._rowCount = nextRows;
+    this._colCount = nextCols;
+    this.rowHeights = nextRowHeights;
+    this.colWidths = nextColWidths;
+    this.rowPrefix = new Float64Array(nextRows + 1);
+    this.colPrefix = new Float64Array(nextCols + 1);
+    this.rebuildRowPrefix(0);
+    this.rebuildColPrefix(0);
+    return true;
   }
 
   get zoom(): number {

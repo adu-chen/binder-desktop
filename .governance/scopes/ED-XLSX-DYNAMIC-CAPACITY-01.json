@@ -1,0 +1,33 @@
+{
+  "id": "ED-XLSX-DYNAMIC-CAPACITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单：LayoutIndex 动态增量扩容（+100 行/+20 列）覆盖滚动/键盘/提交/快照入口，并修复名称框跳转后焦点归还（DEF-R2-P1-04 / DEF-R3-P2-01）。",
+  "issue_trace": ".governance/issues/ED-XLSX-DYNAMIC-CAPACITY-01.md",
+  "scope_reason": "消除 200×30 固定边界需关闭重开的漏洞，并让名称框跳转后可直接键盘录入。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-DYNAMIC-CAPACITY-01.md",
+    ".governance/scopes/ED-XLSX-DYNAMIC-CAPACITY-01.json",
+    ".governance/active_scope.json",
+    "src/sheet/model/LayoutIndex.ts",
+    "src/components/ed/sheet/hooks/useSheetViewport.ts",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/sheet/FormulaBar.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx"
+  ],
+  "forbidden_files": [
+    "src-tauri/**",
+    "cloud/**",
+    ".governance/product-capability-registry.json",
+    "src/components/ed/pptx/**",
+    "src/components/ed/HtmlCanvasEditor.tsx"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "扩容后的真实滚动体感/内存占用需 Release 人工复验（自动化仅验证容量与焦点）。"
+  ]
+}

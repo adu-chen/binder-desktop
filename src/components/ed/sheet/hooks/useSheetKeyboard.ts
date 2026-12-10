@@ -99,6 +99,13 @@ export function useSheetKeyboard({
   onInlineAssist,
   onCancelFormatPainter,
 }: UseSheetKeyboardOptions) {
+  const ensureNavCapacity = useCallback(
+    (row: number, col: number) => {
+      if (activeLayout?.ensureCapacity(row + 1, col + 1)) bumpRender();
+    },
+    [activeLayout, bumpRender],
+  );
+
   const handleSelectAll = useCallback(() => {
     setSelections([
       {
@@ -386,6 +393,7 @@ export function useSheetKeyboard({
           bumpRender();
           return;
         }
+        ensureNavCapacity(activeRow + delta, activeCol);
         selectSingleCell(activeRow + delta, activeCol);
         return;
       }
@@ -451,8 +459,10 @@ export function useSheetKeyboard({
         }
         const mergeEscape = mergeEscapeTarget(dr, dc);
         if (mergeEscape) {
+          ensureNavCapacity(mergeEscape.row, mergeEscape.col);
           selectSingleCell(mergeEscape.row, mergeEscape.col);
         } else {
+          ensureNavCapacity(activeRow + dr, activeCol + dc);
           selectSingleCell(activeRow + dr, activeCol + dc);
         }
         return;
@@ -490,6 +500,7 @@ export function useSheetKeyboard({
       activeData,
       activeSheet?.rowCount,
       activeSheet?.colCount,
+      ensureNavCapacity,
       selections,
       activeRow,
       activeCol,

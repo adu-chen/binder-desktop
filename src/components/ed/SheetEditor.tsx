@@ -660,6 +660,11 @@ export function SheetEditor({
   }, [activeSheet?.sheetId, activeLayout]);
 
   const bumpRender = useCallback(() => setRenderTick((t) => t + 1), []);
+  // 后端快照增长（如另一客户端写入更多行）时，布局容量跟随扩容，无需关闭重开。
+  useEffect(() => {
+    if (!activeLayout || !activeSheet) return;
+    if (activeLayout.ensureCapacity(activeSheet.rowCount, activeSheet.colCount)) bumpRender();
+  }, [activeSheet?.rowCount, activeSheet?.colCount, activeLayout, bumpRender]);
 
   // WP-2.4B-4：图表视口换算基准（表头偏移 / 冻结边界 / 渲染时滚动位），与 Canvas 同口径。
   const chartViewportMetrics = useMemo<ChartViewportMetrics>(
@@ -1505,6 +1510,16 @@ export function SheetEditor({
   const commitPatches = useCallback(
     async (patches: XlsxCellPatch[], rollbackText?: string) => {
       if (!snapshot || !activeData || patches.length === 0) return;
+      // 编辑/粘贴/填充越界：提交前按补丁最大坐标扩容，避免写入布局外坐标时被裁剪。
+      if (activeLayout) {
+        let maxRow = 0;
+        let maxCol = 0;
+        for (const patch of patches) {
+          maxRow = Math.max(maxRow, patch.row);
+          maxCol = Math.max(maxCol, patch.col);
+        }
+        if (activeLayout.ensureCapacity(maxRow + 1, maxCol + 1)) bumpRender();
+      }
       setErrorMsg(null);
       // 记录首次编辑前的已保存单元格基线，用于审阅「未保存改动」高亮与单格还原
       for (const patch of patches) {
@@ -1545,12 +1560,14 @@ export function SheetEditor({
         setErrorMsg(err?.message ? `[${err.code ?? "COMMIT_FAILED"}] ${err.message}` : String(e));
       }
     },
-    [path, snapshot, activeData, bumpRender, refreshProposals],
+    [path, snapshot, activeData, activeLayout, bumpRender, refreshProposals],
   );
 
   const selectSingleCell = useCallback(
     (row: number, col: number) => {
       if (!activeData || !activeLayout) return;
+      // 键盘/名称框越界时先扩容，避免被旧 200×30 边界钳制。
+      if (activeLayout.ensureCapacity(row + 1, col + 1)) bumpRender();
       const r = Math.max(0, Math.min(activeLayout.rowCount - 1, row));
       const c = Math.max(0, Math.min(activeLayout.colCount - 1, col));
       const anchor = activeData.resolveAnchor(r, c);
@@ -4160,6 +4177,9 @@ export function SheetEditor({
             if (!parsed) return false;
             selectSingleCell(parsed.row, parsed.col);
             return true;
+          }}
+          onAfterJump={() => {
+            scrollContainerRef.current?.focus({ preventScroll: true });
           }}
         />
       )}

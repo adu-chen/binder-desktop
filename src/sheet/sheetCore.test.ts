@@ -85,6 +85,26 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
     // 调整列宽即时更新前缀和
     layout.setColWidth(0, 200);
     expect(layout.colLeft(1)).toBe(200);
+
+    // 动态增量扩容：200×30 触界时 +100 行 / +20 列，保留既有几何与冻结边界。
+    const bounded = new LayoutIndex({
+      rowCount: 200,
+      colCount: 30,
+      rowHeights: { "0": 36 },
+      colWidths: { "0": 140 },
+      freezeRows: 1,
+      freezeCols: 1,
+    });
+    const beforeHeight = bounded.totalHeight;
+    expect(bounded.ensureCapacity(200, 30)).toBe(true);
+    expect(bounded.rowCount).toBe(300);
+    expect(bounded.colCount).toBe(50);
+    expect(bounded.getRowHeight(0)).toBe(36);
+    expect(bounded.getColWidth(0)).toBe(140);
+    expect(bounded.freezeRows).toBe(1);
+    expect(bounded.freezeCols).toBe(1);
+    expect(bounded.totalHeight).toBe(beforeHeight + 100 * 24);
+    expect(bounded.ensureCapacity(250, 40)).toBe(false);
   });
 
   it("SheetDataModel 正确扩张合并区选区并计算实时聚合统计", () => {

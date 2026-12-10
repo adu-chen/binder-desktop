@@ -344,6 +344,19 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     await waitFor(() => {
       expect(screen.queryByRole("menu", { name: "工作表标签菜单" })).toBeNull();
     });
+
+    Object.defineProperty(grid, "scrollTop", { value: 0, writable: true, configurable: true });
+    Object.defineProperty(grid, "scrollLeft", { value: 0, writable: true, configurable: true });
+    const nb = screen.getByLabelText(NAME_BOX) as HTMLInputElement;
+    fireEvent.focus(nb);
+    fireEvent.change(nb, { target: { value: "A400" } });
+    fireEvent.keyDown(nb, { key: "Enter", code: "Enter" });
+    await waitFor(() => expect(nb.value).toBe("A400"));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("role")).toBe("grid"),
+    );
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowDown" });
+    await waitFor(() => expect(nb.value).toBe("A401"));
   });
 
   it("组 1b：同帧多次滚动只调度一次 rAF 绘制，且不再触发整树重渲染（WP-2.2）", async () => {
@@ -988,6 +1001,9 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
       .map((tab) => tab.textContent);
     expect(ribbonTabs).toEqual(["开始", "插入", "页面布局", "公式", "数据", "视图"]);
     expect(screen.queryByRole("tab", { name: "审阅" })).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "电子表格功能区" }).textContent ?? "",
+    ).not.toContain("return (");
 
     const undo = screen.getByLabelText("撤销") as HTMLButtonElement;
     const redo = screen.getByLabelText("重做") as HTMLButtonElement;

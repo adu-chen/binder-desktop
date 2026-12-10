@@ -272,6 +272,13 @@ export function useSheetViewport({
     scrollPosRef.current = { left: el.scrollLeft, top: el.scrollTop };
     const [r0, r1] = activeLayout.visibleRowRange(el.scrollTop, viewportSizeRef.current.height);
     const [c0, c1] = activeLayout.visibleColRange(el.scrollLeft, viewportSizeRef.current.width);
+    // 触底/触右时按 +100 行 / +20 列平滑扩容；扩容改变 totalHeight/totalWidth，必须触发一次整树重渲染。
+    if (
+      (r1 >= activeLayout.rowCount - 1 || c1 >= activeLayout.colCount - 1) &&
+      activeLayout.ensureCapacity(r1 + 2, c1 + 2)
+    ) {
+      bumpRender();
+    }
     void ensureTilesLoaded(activeSheet, r0, r1, c0, c1);
     requestPaint();
   }, [
@@ -282,6 +289,7 @@ export function useSheetViewport({
     scrollContainerRef,
     scrollPosRef,
     viewportSizeRef,
+    bumpRender,
   ]);
 
   return { ensureTilesLoaded, handleScroll, thumbPrefetchTick };
