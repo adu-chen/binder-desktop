@@ -1964,8 +1964,14 @@ export async function probeByokConnection(providerName, apiKey, requestedModel, 
     let headers = { 'Content-Type': 'application/json' };
     let body;
     if (provider.kind === 'anthropic') {
-      headers['x-api-key'] = apiKey;
       headers['anthropic-version'] = '2023-06-01';
+      if (provider.id === 'deepseek') {
+        // DeepSeek Messages 端点支持 Authorization: Bearer（与 x-api-key 等价）；
+        // 管理端健康探测要求复用环境密钥时以 Bearer 发起只读探测。
+        headers.Authorization = `Bearer ${apiKey}`;
+      } else {
+        headers['x-api-key'] = apiKey;
+      }
       body = JSON.stringify({
         model,
         max_tokens: 1,

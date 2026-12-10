@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "GW-AUD-01",
+  "scope_id": "GW-AUD-01",
+  "task_id": "GW-AUD-01",
+  "task_type": "CODE_CHANGE_MINOR",
+  "owner_module": "GW",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-09",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单 GW-AUD-01：修复 cloud/dev-gateway/admin_routes.test.mjs:329 确定性失败；Scope 白名单 admin_routes.mjs / admin_routes.test.mjs / 同目录探测函数；验收 node --test admin_*.test.mjs web_research.test.mjs 与 npm run test:gateway。",
+  "scope_reason": "AG-DEEPSEEK-VISION-ANTHROPIC-01 将 DeepSeek 迁到 Anthropic Messages 后，probeByokConnection 按 kind=anthropic 只发 x-api-key，管理端环境密钥健康探测缺少 Authorization: Bearer，导致第 329 行断言失败；仅在探测函数内为 DeepSeek 补 Bearer 鉴权头。",
+  "issue_trace": null,
+  "allowed_files": [
+    "cloud/dev-gateway/admin_routes.mjs",
+    "cloud/dev-gateway/admin_routes.test.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    ".governance/scopes/GW-AUD-01.json"
+  ],
+  "forbidden_files": [
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/admin_handlers_ops.mjs",
+    "cloud/dev-gateway/admin_http.mjs",
+    "cloud/dev-gateway/admin_testkit.mjs",
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Scope 白名单未列 .governance/scopes/GW-AUD-01.json；按并行 Scope 治理纪律创建，提交时按实际文件清单报告。",
+    "全局 governance:audit 仍被其他并行组的未归属文件阻断（快照：src-tauri/src/doc/pptx_routes.rs、.governance/audits/AUD-TEST-CLOSURE-01.md、scripts/audit_release_artifacts.mjs、src/shell/FloatingAgentApp.test.tsx），另有并发新增测试资产导致的 registry baseline 失败；GW 改动文件未被列入 unowned，需对应 Scope 或 SYS 处理。"
+  ]
+}
