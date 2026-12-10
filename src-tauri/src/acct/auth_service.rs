@@ -139,7 +139,8 @@ impl AuthService {
         }
 
         let base_url = endpoint::resolve_gateway_base_url()?;
-        let client = AuthClient::new(base_url, reqwest::Client::new(), DEFAULT_AUTH_TIMEOUT)
+        let http = build_auth_http_client(&base_url)?;
+        let client = AuthClient::new(base_url, http, DEFAULT_AUTH_TIMEOUT)
             .map_err(|error| error.to_ipc_error())?;
 
         // SessionLifecycle 使用共享 SecretStore 的临时 Vault 执行刷新；成功后回写单真值。
@@ -235,7 +236,8 @@ impl AuthService {
         }
         let _gate = self.refresh_gate.lock().await;
         let base_url = endpoint::resolve_gateway_base_url()?;
-        let client = AuthClient::new(base_url, reqwest::Client::new(), DEFAULT_AUTH_TIMEOUT)
+        let http = build_auth_http_client(&base_url)?;
+        let client = AuthClient::new(base_url, http, DEFAULT_AUTH_TIMEOUT)
             .map_err(|error| error.to_ipc_error())?;
         let credential = AuthCredentialKind::EmailPassword {
             email: email.to_string(),
@@ -304,6 +306,42 @@ impl AuthService {
         state.vault.store(SessionToken::new(raw));
         state.session_state = SessionState::Authenticated;
     }
+}
+
+pub(crate) fn build_auth_http_client(base_url: &str) -> Result<reqwest::Client, IpcError> {
+    let mut builder = reqwest::Client::builder();
+    if !endpoint::shared_session_cache_enabled() || is_loopback_base_url(base_url) {
+        // scoped test gateway 或本机 loopback 网关直连，禁用系统代理避免被本机代理拦截返回 502。
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|_| {
+        IpcError::new(
+            "ENT_AUTH_UNREACHABLE",
+            "认证通道初始化失败",
+            true,
+            false,
+        )
+    })
+}
+
+fn is_loopback_base_url(base_url: &str) -> bool {
+    let host_port = base_url
+        .trim()
+        .strip_prefix("http://")
+        .or_else(|| base_url.trim().strip_prefix("https://"))
+        .unwrap_or("")
+        .split('/')
+        .next()
+        .unwrap_or("");
+    let host = if host_port.starts_with('[') {
+        host_port
+            .strip_prefix('[')
+            .and_then(|rest| rest.split(']').next())
+            .unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
 }
 
 fn transition_or(

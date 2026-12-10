@@ -104,6 +104,20 @@ pub(crate) fn point_in_titlebar_band(
     px >= min_x && px <= max_x && py >= min_y && py <= max_y
 }
 
+/// 读取系统鼠标物理坐标；Tauri `MockRuntime::cursor_position` 未实现（直接 `unimplemented!`），
+/// 单元测试期回退 `None` 以走既有 fallback 坐标路径，生产构建行为不变。
+fn query_cursor_position<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<(f64, f64)> {
+    #[cfg(test)]
+    {
+        let _ = app;
+        None
+    }
+    #[cfg(not(test))]
+    {
+        app.cursor_position().ok().map(|p| (p.x, p.y))
+    }
+}
+
 #[derive(Default)]
 pub struct AgentFloatHub {
     /// `window_label -> session_id`
@@ -148,11 +162,7 @@ impl AgentFloatHub {
         let main_size = main_win.outer_size().ok()?;
         let scale = main_win.scale_factor().unwrap_or(1.0);
 
-        let (px, py) = app
-            .cursor_position()
-            .ok()
-            .map(|p| (p.x, p.y))
-            .or_else(|| {
+        let (px, py) = query_cursor_position(app).or_else(|| {
                 let float_win = app.get_webview_window(float_label)?;
                 let pos = float_win.outer_position().ok()?;
                 let size = float_win.outer_size().ok()?;
@@ -277,7 +287,7 @@ impl AgentFloatHub {
             .and_then(|w| w.scale_factor().ok())
             .filter(|s| *s > 0.0)
             .unwrap_or(1.0);
-        let Ok(cursor) = app.cursor_position() else {
+        let Some((cursor_x, cursor_y)) = query_cursor_position(app) else {
             return (None, None);
         };
         if let Ok(monitors) = app.available_monitors() {
@@ -288,11 +298,11 @@ impl AgentFloatHub {
                 let top = pos.y as f64;
                 let right = left + size.width as f64;
                 let bottom = top + size.height as f64;
-                if cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom {
+                if cursor_x >= left && cursor_x <= right && cursor_y >= top && cursor_y <= bottom {
                     let scale = monitor.scale_factor();
                     let safe_scale = if scale > 0.0 { scale } else { fallback_scale };
                     return (
-                        Some((cursor.x / safe_scale, cursor.y / safe_scale)),
+                        Some((cursor_x / safe_scale, cursor_y / safe_scale)),
                         Some((
                             left / safe_scale,
                             top / safe_scale,
@@ -303,7 +313,10 @@ impl AgentFloatHub {
                 }
             }
         }
-        (Some((cursor.x / fallback_scale, cursor.y / fallback_scale)), None)
+        (
+            Some((cursor_x / fallback_scale, cursor_y / fallback_scale)),
+            None,
+        )
     }
 
     fn reposition_window_to_cursor<R: tauri::Runtime>(
@@ -648,9 +661,9 @@ impl AgentFloatHub {
  * rules:    BR-SYS-DATA-003
  * boundary: in=CommandRequest(sys.detach_agent_windowParams) | out=DetachWindowResult(windowLabelSessionIdAlreadyOpen)OrUnifiedIpcError | effect=IPC-sys.detach_agent_window | does_not=acceptUnregisteredCommandOrSkipCommandEnvelope
  */
-pub(crate) fn route_detach_agent_window(
+pub(crate) fn route_detach_agent_window<R: tauri::Runtime>(
     request: &CommandRequest,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<Value, IpcError> {
     let hub = app.state::<AgentFloatHub>();
     let session_id = request
@@ -696,9 +709,9 @@ pub(crate) fn route_detach_agent_window(
     )
 }
 
-pub(crate) fn route_move_agent_window(
+pub(crate) fn route_move_agent_window<R: tauri::Runtime>(
     request: &CommandRequest,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<Value, IpcError> {
     let hub = app.state::<AgentFloatHub>();
     let session_id = request
@@ -713,9 +726,9 @@ pub(crate) fn route_move_agent_window(
     hub.move_window(app, session_id, grab_offset_x, grab_offset_y, x, y)
 }
 
-pub(crate) fn route_focus_agent_window(
+pub(crate) fn route_focus_agent_window<R: tauri::Runtime>(
     request: &CommandRequest,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<Value, IpcError> {
     let hub = app.state::<AgentFloatHub>();
     let session_id = request
@@ -726,9 +739,9 @@ pub(crate) fn route_focus_agent_window(
     hub.focus_window(app, session_id)
 }
 
-pub(crate) fn route_close_agent_window(
+pub(crate) fn route_close_agent_window<R: tauri::Runtime>(
     request: &CommandRequest,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<Value, IpcError> {
     let hub = app.state::<AgentFloatHub>();
     let session_id = request
@@ -739,9 +752,9 @@ pub(crate) fn route_close_agent_window(
     hub.close_window(app, session_id)
 }
 
-pub(crate) fn route_finish_agent_float_drag(
+pub(crate) fn route_finish_agent_float_drag<R: tauri::Runtime>(
     request: &CommandRequest,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<Value, IpcError> {
     let hub = app.state::<AgentFloatHub>();
     let window_label = request
@@ -775,7 +788,9 @@ pub(crate) fn route_finish_agent_float_drag(
     )
 }
 
-pub(crate) fn route_close_all_agent_windows(app: &tauri::AppHandle) -> Result<Value, IpcError> {
+pub(crate) fn route_close_all_agent_windows<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<Value, IpcError> {
     let hub = app.state::<AgentFloatHub>();
     hub.close_all(app);
     Ok(json!({ "closedAll": true }))
@@ -823,5 +838,170 @@ mod tests {
             Some((0.0, 0.0, 1440.0, 900.0)),
         );
         assert_eq!(pos, Some((620.0, 280.0)));
+    }
+
+    fn make_req(command: &str, params: Value) -> CommandRequest {
+        CommandRequest {
+            command: command.to_string(),
+            correlation_id: "test-corr".to_string(),
+            params,
+        }
+    }
+
+    // covers: BR-SYS-DATA-003
+    #[test]
+    fn float_routes_cover_detach_move_focus_drag_redock_and_close_lifecycle() {
+        let app = tauri::test::mock_builder()
+            .manage(AgentFloatHub::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let handle = app.handle();
+
+        // 1) 空 sessionId 必须返回明确错误码
+        let empty_err = route_detach_agent_window(
+            &make_req("sys.detach_agent_window", json!({ "sessionId": "   " })),
+            handle,
+        )
+        .unwrap_err();
+        assert_eq!(empty_err.code, "SYS_AGENT_FLOAT_SESSION_REQUIRED");
+
+        // 2) 首次 detach 建窗并登记 hub，二次 detach 幂等返回 alreadyOpen=true
+        let first = route_detach_agent_window(
+            &make_req(
+                "sys.detach_agent_window",
+                json!({
+                    "sessionId": "s-1",
+                    "title": "测试会话",
+                    "x": 300.0,
+                    "y": 120.0,
+                    "width": 520.0,
+                    "height": 640.0,
+                    "dragging": true
+                }),
+            ),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(first["alreadyOpen"], false);
+        assert_eq!(first["windowLabel"], "agent-float-s-1");
+        assert_eq!(first["sessionId"], "s-1");
+        assert!(handle.get_webview_window("agent-float-s-1").is_some());
+
+        let second = route_detach_agent_window(
+            &make_req("sys.detach_agent_window", json!({ "sessionId": "s-1" })),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(second["alreadyOpen"], true);
+        assert_eq!(second["windowLabel"], "agent-float-s-1");
+
+        // 3) move / focus：已打开会话成功，不存在会话返回 false
+        let moved = route_move_agent_window(
+            &make_req(
+                "sys.move_agent_window",
+                json!({ "sessionId": "s-1", "x": 420.0, "y": 160.0 }),
+            ),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(moved["moved"], true);
+        assert_eq!(moved["windowLabel"], "agent-float-s-1");
+
+        let missing_move = route_move_agent_window(
+            &make_req(
+                "sys.move_agent_window",
+                json!({ "sessionId": "s-missing", "x": 100.0, "y": 100.0 }),
+            ),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(missing_move["moved"], false);
+
+        let focused = route_focus_agent_window(
+            &make_req("sys.focus_agent_window", json!({ "sessionId": "s-1" })),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(focused["focused"], true);
+        let missing_focus = route_focus_agent_window(
+            &make_req("sys.focus_agent_window", json!({ "sessionId": "s-missing" })),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(missing_focus["focused"], false);
+
+        // 4) finish_drag：allowRedock=false 清理 detaching 集合且不吸回；预览态下 allowRedock=true 吸回并移出 hub
+        let finish_no_redock = route_finish_agent_float_drag(
+            &make_req(
+                "sys.finish_agent_float_drag",
+                json!({
+                    "sessionId": "s-1",
+                    "allowRedock": false,
+                    "x": 450.0,
+                    "y": 180.0
+                }),
+            ),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(finish_no_redock["redocked"], false);
+        {
+            let hub = handle.state::<AgentFloatHub>();
+            assert!(!hub.detaching_windows.lock().unwrap().contains("agent-float-s-1"));
+            hub.set_preview_state("agent-float-s-1", true);
+        }
+        let finish_redock = route_finish_agent_float_drag(
+            &make_req(
+                "sys.finish_agent_float_drag",
+                json!({ "sessionId": "s-1", "allowRedock": true }),
+            ),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(finish_redock["redocked"], true);
+        assert_eq!(finish_redock["sessionId"], "s-1");
+        {
+            let hub = handle.state::<AgentFloatHub>();
+            assert!(!hub.windows.lock().unwrap().contains_key("agent-float-s-1"));
+        }
+
+        // 5) close_window 与 close_all_agent_windows 全量回收
+        route_detach_agent_window(
+            &make_req("sys.detach_agent_window", json!({ "sessionId": "s-2" })),
+            handle,
+        )
+        .unwrap();
+        route_detach_agent_window(
+            &make_req("sys.detach_agent_window", json!({ "sessionId": "s-3" })),
+            handle,
+        )
+        .unwrap();
+
+        let closed_s2 = route_close_agent_window(
+            &make_req("sys.close_agent_window", json!({ "sessionId": "s-2" })),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(closed_s2["closed"], true);
+        {
+            let hub = handle.state::<AgentFloatHub>();
+            assert!(!hub.windows.lock().unwrap().contains_key("agent-float-s-2"));
+        }
+        let closed_missing = route_close_agent_window(
+            &make_req(
+                "sys.close_agent_window",
+                json!({ "sessionId": "s-never-opened" }),
+            ),
+            handle,
+        )
+        .unwrap();
+        assert_eq!(closed_missing["closed"], false);
+
+        let closed_all = route_close_all_agent_windows(handle).unwrap();
+        assert_eq!(closed_all["closedAll"], true);
+        {
+            let hub = handle.state::<AgentFloatHub>();
+            assert!(hub.windows.lock().unwrap().is_empty());
+        }
     }
 }

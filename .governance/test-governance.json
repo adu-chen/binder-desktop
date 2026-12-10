@@ -243,6 +243,7 @@
       ],
       "test_globs": [
         "src/components/shell/ShellComponents.test.tsx",
+        "src/shell/FloatingAgentApp.test.tsx",
         "src/services/systemRuntime.test.ts",
         "src/store/systemState.test.ts",
         "src-tauri/tests/core_chain.rs",
@@ -263,9 +264,10 @@
         "ACCT",
         "ENT"
       ],
-      "baseline_frontend_test_files": 7,
+      "baseline_frontend_test_files": 8,
       "target_frontend_test_files": 3,
-      "requires_rust_on_related": true
+      "requires_rust_on_related": true,
+      "frontend_test_budget_note": "SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx（独立浮窗前端行为测试），预算 7→8"
     },
     {
       "code": "WS",

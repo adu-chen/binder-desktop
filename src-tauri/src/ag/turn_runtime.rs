@@ -3080,15 +3080,21 @@ mod tests {
                     // macOS accept 可能继承监听 socket 的非阻塞标志；正文读取使用有期限阻塞 I/O。
                     socket.set_nonblocking(false).unwrap();
                     socket
-                        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
                         .unwrap();
                     socket
-                        .set_write_timeout(Some(std::time::Duration::from_secs(5)))
+                        .set_write_timeout(Some(std::time::Duration::from_secs(30)))
                         .unwrap();
                     let mut request = Vec::new();
                     let (header_end, content_len) = loop {
                         let mut bytes = [0; 4096];
-                        let count = socket.read(&mut bytes).unwrap();
+                        let count = loop {
+                            match socket.read(&mut bytes) {
+                                Ok(n) => break n,
+                                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                                Err(e) => panic!("fixture read failed: {e}"),
+                            }
+                        };
                         assert!(count > 0, "fixture request truncated");
                         request.extend_from_slice(&bytes[..count]);
                         if let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n")
@@ -3107,7 +3113,13 @@ mod tests {
                     };
                     while request.len() < header_end + content_len {
                         let mut bytes = [0; 4096];
-                        let count = socket.read(&mut bytes).unwrap();
+                        let count = loop {
+                            match socket.read(&mut bytes) {
+                                Ok(n) => break n,
+                                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                                Err(e) => panic!("fixture body read failed: {e}"),
+                            }
+                        };
                         assert!(count > 0);
                         request.extend_from_slice(&bytes[..count]);
                     }
@@ -4286,7 +4298,7 @@ mod tests {
             );
             if let Some(ordinal) = cancel_on_gate {
                 let cancellation = async {
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
                     loop {
                         let observed = gateway
                             .requests
@@ -6061,7 +6073,7 @@ mod tests {
                 app.handle().clone(),
             );
             let cancel_when_compacting = async {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
                 loop {
                     let has_compaction_req = gateway
                         .requests

@@ -3982,4 +3982,58 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // covers: BR-AST-DATA-001, BR-AG-STATE-007
+    #[test]
+    fn save_preference_session_scope_rejects_unavailable_session_without_workspace_fallback() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder_ast_session_unavailable_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(conn));
+        let read_ctx = crate::ag::blocks::AgentReadContext::new(&dir, vec![]).unwrap();
+        let hub = ActionRegistryHub::new_with_builtin_providers();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+
+        let (registered, _) = hub
+            .get_action("ast.save_preference")
+            .expect("ast.save_preference registered");
+        let crate::action_engine::handles::ActionHandler::S1Reversible(handler) =
+            &registered.handler
+        else {
+            panic!("ast.save_preference must be S1Reversible");
+        };
+
+        // agent_turns 表中刻意不写入 (turn_id="t1", workspace_id=ws_id) 行，触发会话反查失败
+        let handle = workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c-mem-1");
+        let err = handler(
+            &handle,
+            &serde_json::json!({
+                "kind": "fact",
+                "content": "仅当前测试会话有效的临时约定",
+                "scope": "session",
+                "scopeReason": "临时测试代号，仅本次会话",
+                "source": "explicit"
+            }),
+        )
+        .expect_err("查不到会话时必须返回 AST_SESSION_ID_UNAVAILABLE，绝不静默回退 workspace");
+        assert_eq!(err.code, "AST_SESSION_ID_UNAVAILABLE");
+
+        let conn_guard = db.lock().unwrap();
+        let workspace_mem_count: i64 = conn_guard
+            .query_row("SELECT COUNT(*) FROM memory_entries", [], |r| r.get(0))
+            .unwrap();
+        let session_mem_count: i64 = conn_guard
+            .query_row("SELECT COUNT(*) FROM session_memory_entries", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(workspace_mem_count, 0, "不得静默回退写入 memory_entries");
+        assert_eq!(session_mem_count, 0, "失败后不得残留 session_memory_entries");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

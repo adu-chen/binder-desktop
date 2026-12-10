@@ -1529,4 +1529,138 @@ mod tests {
             .unwrap();
         assert_eq!(default_tier, "explicit");
     }
+
+    // covers: BR-SYS-PERSIST-001, BR-AST-DATA-005
+    #[test]
+    fn migration_v1_to_v32_full_chain_and_session_cascade_cleanup() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        // 从 v1 基线起步并写入早期持久化记录
+        migrate_to(&mut conn, 1);
+        assert_eq!(current_version(&conn), 1);
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) \
+             VALUES ('ws1', '/tmp/ws1', 1, 100)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pending_diffs \
+             (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at) \
+             VALUES ('d-v1', 'ws1', 'a.md', 'AG', 'accepted', 'p-v1', 100)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO timeline \
+             (entry_id, workspace_id, rel_path, version_seq, entry_kind, snapshot_ref, created_at) \
+             VALUES ('tl-v1', 'ws1', 'a.md', 1, 'apply', 'snap-v1', 100)",
+            [],
+        )
+        .unwrap();
+
+        // 连续升级 v1 -> latest(32)，并验证幂等复跑
+        assert_eq!(latest(), 32);
+        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        assert_eq!(migrate(&mut conn).unwrap(), 32);
+        let meta_rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM schema_meta", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(meta_rows, 32);
+
+        // v1 存量记录无损保留且 v10/v18 回填生效
+        let (effect_status, batch_id): (String, String) = conn
+            .query_row(
+                "SELECT effect_status, proposal_batch_id FROM pending_diffs WHERE diff_id='d-v1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(effect_status, "saved");
+        assert_eq!(batch_id, "d-v1");
+
+        // 核验 v31/v32 核心表与索引到位
+        for (obj_type, name) in [
+            ("table", "agent_session_checkpoints"),
+            ("table", "session_memory_entries"),
+            ("index", "idx_session_memory_ws_sess_status"),
+        ] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type=?1 AND name=?2",
+                    rusqlite::params![obj_type, name],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(exists, 1, "missing {obj_type} {name}");
+        }
+
+        // 建立两个会话 s1 / s2，并分别写入会话记忆与检查点，验证 delete_session 精确级联清理 s1 且不伤及 s2
+        crate::ag::history::ensure_session(&conn, "ws1", "s1", "Session 1", "edit", 0, true)
+            .unwrap();
+        crate::ag::history::ensure_session(&conn, "ws1", "s2", "Session 2", "edit", 1, false)
+            .unwrap();
+        crate::ast::session::capture_session_memory(
+            &conn,
+            "ws1",
+            "s1",
+            "fact",
+            "s1 临时约定",
+            "explicit-action:t1",
+            "explicit",
+        )
+        .unwrap();
+        crate::ast::session::capture_session_memory(
+            &conn,
+            "ws1",
+            "s2",
+            "fact",
+            "s2 临时约定",
+            "explicit-action:t2",
+            "explicit",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_session_checkpoints \
+             (session_id, workspace_id, summary_md, pinned_state_json, compaction_count, updated_at) \
+             VALUES ('s1', 'ws1', 's1 summary', '{}', 1, 200), \
+                    ('s2', 'ws1', 's2 summary', '{}', 1, 201)",
+            [],
+        )
+        .unwrap();
+
+        crate::ag::history::delete_session(&mut conn, "ws1", "s1").unwrap();
+
+        let s1_mem: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM session_memory_entries WHERE workspace_id='ws1' AND session_id='s1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let s2_mem: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM session_memory_entries WHERE workspace_id='ws1' AND session_id='s2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let s1_cp: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_session_checkpoints WHERE workspace_id='ws1' AND session_id='s1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let s2_cp: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_session_checkpoints WHERE workspace_id='ws1' AND session_id='s2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(s1_mem, 0, "删除 s1 后其会话记忆必须级联清空");
+        assert_eq!(s1_cp, 0, "删除 s1 后其检查点必须级联清空");
+        assert_eq!(s2_mem, 1, "删除 s1 不得影响 s2 会话记忆");
+        assert_eq!(s2_cp, 1, "删除 s1 不得影响 s2 检查点");
+    }
 }

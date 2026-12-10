@@ -89,13 +89,15 @@ pub(crate) async fn acct_logout() -> Result<serde_json::Value, IpcError> {
 /// 只经 ACCT endpoint/AuthClient 撤销；失败不影响本地清态。
 async fn revoke_server_session_best_effort() {
     if let Ok(base_url) = endpoint::resolve_gateway_base_url() {
-        if let Ok(client) = AuthClient::new(
-            base_url,
-            reqwest::Client::new(),
-            Duration::from_secs(2).min(DEFAULT_AUTH_TIMEOUT),
-        ) {
-            let mut lifecycle = SessionLifecycle::new(client, TokenVault::new());
-            let _ = lifecycle.logout().await;
+        if let Ok(http) = auth_service::build_auth_http_client(&base_url) {
+            if let Ok(client) = AuthClient::new(
+                base_url,
+                http,
+                Duration::from_secs(2).min(DEFAULT_AUTH_TIMEOUT),
+            ) {
+                let mut lifecycle = SessionLifecycle::new(client, TokenVault::new());
+                let _ = lifecycle.logout().await;
+            }
         }
     }
 }

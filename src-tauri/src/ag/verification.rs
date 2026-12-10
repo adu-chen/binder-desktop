@@ -83,15 +83,21 @@ impl Gateway {
                 };
                 stream.set_nonblocking(false).map_err(|e| e.to_string())?;
                 stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .set_read_timeout(Some(Duration::from_secs(30)))
                     .map_err(|e| e.to_string())?;
                 stream
-                    .set_write_timeout(Some(Duration::from_secs(5)))
+                    .set_write_timeout(Some(Duration::from_secs(30)))
                     .map_err(|e| e.to_string())?;
                 let mut bytes = Vec::new();
                 let path = loop {
                     let mut chunk = [0; 4096];
-                    let n = stream.read(&mut chunk).map_err(|e| e.to_string())?;
+                    let n = loop {
+                        match stream.read(&mut chunk) {
+                            Ok(n) => break n,
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                            Err(e) => return Err(e.to_string()),
+                        }
+                    };
                     if n == 0 {
                         return Err("request truncated".into());
                     }
@@ -1990,7 +1996,7 @@ mod tests {
                     let id = id.clone();
                     let recovery_delay = scenario == "budget-recovery-delay";
                     std::thread::spawn(move || {
-                        let deadline = Instant::now() + Duration::from_secs(10);
+                        let deadline = Instant::now() + Duration::from_secs(30);
                         while Instant::now() < deadline {
                             let started = RUN
                                 .lock()

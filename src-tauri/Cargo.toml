@@ -61,3 +61,11 @@ security-framework = "=3.6.0"
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 filetime = "0.2"
+
+# 开发期构建产物瘦身：保留项目代码行号与堆栈信息，关闭第三方依赖完整 DWARF 调试符号，
+# 避免 target/debug/deps 反复膨胀至数十 GB，同时加快链接速度。
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0

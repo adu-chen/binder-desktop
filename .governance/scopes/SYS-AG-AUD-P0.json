@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "SYS-AG-AUD-P0",
+  "scope_id": "SYS-AG-AUD-P0",
+  "task_id": "SYS-AG-AUD-P0",
+  "task_type": "CODE_CHANGE_MINOR",
+  "owner_module": "SYS",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-09",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单 SYS-AG-AUD-P0（AUD-TEST-CLOSURE-01 P0 收口）及 2026-12-10 人类显式指令“你直接补上”修复 ACCT loopback 免代理。",
+  "scope_reason": "补齐 FloatingAgent 独立窗口前后端测试、SQLite v1→v32 全链路迁移与级联清理测试、session 记忆隔离测试、AG 测试夹具超时加固、发布产物/CSP 审计脚本、.governance/audits/** 归属豁免，以及 ACCT 本地 loopback 免代理修复与 dev profile 调试符号瘦身。",
+  "issue_trace": null,
+  "allowed_files": [
+    ".governance/scopes/SYS-AG-AUD-P0.json",
+    ".governance/test-governance.json",
+    "scripts/scope_ownership.mjs",
+    "scripts/test_governance.test.mjs",
+    "scripts/audit_release_artifacts.mjs",
+    "src/shell/FloatingAgentApp.test.tsx",
+    "src-tauri/Cargo.toml",
+    "src-tauri/src/ipc/agent_float.rs",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/acct/auth_service.rs",
+    "src-tauri/src/acct/commands.rs"
+  ],
+  "forbidden_files": [
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

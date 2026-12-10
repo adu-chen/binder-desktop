@@ -12,6 +12,17 @@
 
 import { matchesAnyPattern } from './scope_registry.mjs';
 
+/**
+ * 治理审计报告落盘目录：允许独立审计任务落盘而不被任一活跃/并行开发 Scope 误判为
+ * WORKTREE_CHANGE_UNOWNED 或 WORKTREE_CHANGE_FORBIDDEN（SYS-AG-AUD-P0）。
+ */
+export const WORKTREE_OWNERSHIP_EXEMPT_PATTERNS = ['.governance/audits/**'];
+
+/** 判断改动文件是否属于工作树归属豁免路径。 */
+export function isWorktreeOwnershipExempt(file) {
+  return matchesAnyPattern(file, WORKTREE_OWNERSHIP_EXEMPT_PATTERNS);
+}
+
 /** 某 Scope 是否有效拥有该文件（自身 forbidden 优先于自身 allowed）。 */
 export function effectivelyOwned(scope, file) {
   if (!scope) return false;
@@ -22,16 +33,22 @@ export function effectivelyOwned(scope, file) {
  * 计算一组改动文件的归属。
  * @param {string[]} changed 相对项目根的改动文件路径
  * @param {object[]} scopes 参与判定的 Scope（活跃态 = [active, ...parallel]；空闲态 = parallel）
- * @returns {{owned: string[], unowned: string[], forbidden: string[]}}
+ * @returns {{owned: string[], unowned: string[], forbidden: string[], exempt: string[]}}
  */
 export function computeOwnership(changed, scopes = []) {
   const list = (Array.isArray(scopes) ? scopes : []).filter(Boolean);
   const owned = [];
   const unowned = [];
+  const exempt = [];
   for (const file of Array.isArray(changed) ? changed : []) {
-    if (list.some((scope) => effectivelyOwned(scope, file))) owned.push(file);
-    else unowned.push(file);
+    if (isWorktreeOwnershipExempt(file)) {
+      exempt.push(file);
+    } else if (list.some((scope) => effectivelyOwned(scope, file))) {
+      owned.push(file);
+    } else {
+      unowned.push(file);
+    }
   }
   const forbidden = unowned.filter((file) => list.some((scope) => matchesAnyPattern(file, scope.forbidden_files)));
-  return { owned, unowned, forbidden };
+  return { owned, unowned, forbidden, exempt };
 }
