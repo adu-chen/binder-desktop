@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
 import { deStore, type DiffView } from "../../store/deStore";
 import type { DocumentImageSnapshot } from "../../services/edImageOps";
 import { DiffAllActionsBar } from "./DiffAllActionsBar";
@@ -384,6 +385,7 @@ describe("DiffCard 8 状态渲染（互斥）", () => {
     expect((screen.getByRole("button", { name: "预览准备中…" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement, { clientX: 5, clientY: 6 });
     expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "拒绝" })).toBeNull();
   });
 
   it("pending 不重复展示裁决说明，未应用失败预览保留未改动事实", () => {
@@ -554,13 +556,69 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     expect(screen.queryByRole("button", { name: /接受/ })).toBeNull();
     fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement);
     expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "拒绝" })).toBeNull();
   });
 
-  it("pending 态右键弹出接受/拒绝菜单项", () => {
-    const { container } = renderCard({ state: "pending" });
-    fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement, { clientX: 5, clientY: 6 });
+  it("pending 态右键弹出接受/拒绝菜单项", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      correlation_id: "c-de-ic07",
+      result: { entry_id: "entry-de-ic07", version_seq: 1 },
+    });
+    const parentMenu = vi.fn();
+    const { container } = render(
+      <div onContextMenu={parentMenu}>
+        <DiffCard diff={{ ...base, state: "pending" }} />
+      </div>,
+    );
+    const card = container.querySelector(".diffcard") as HTMLElement;
+    fireEvent.contextMenu(card, { clientX: 5, clientY: 6 });
+    // SYS-IC-01：DiffCard 右键必须阻止冒泡，避免会话流外层 agent.message 菜单误触。
+    expect(parentMenu).not.toHaveBeenCalled();
     expect(screen.getByRole("menuitem", { name: "接受" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "拒绝" })).toBeTruthy();
+
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "接受" }));
+    await waitFor(() => {
+      expect(
+        vi.mocked(invoke).mock.calls.some(([, args]) => JSON.stringify(args).includes("de.accept_diff")),
+      ).toBe(true);
+    });
+
+    fireEvent.contextMenu(card, { clientX: 5, clientY: 6 });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "拒绝" }));
+    await waitFor(() => {
+      expect(
+        vi.mocked(invoke).mock.calls.some(([, args]) => JSON.stringify(args).includes("de.reject_diff")),
+      ).toBe(true);
+    });
+
+    // 导航/复制菜单项只在能力满足时出现，并复用既有真实动作。
+    cleanup();
+    const longAfter = "修改后的长内容。".repeat(24);
+    const rich = renderCard({ blockId: "b1", after: longAfter });
+    fireEvent.contextMenu(rich.container.querySelector(".diffcard") as HTMLElement, { clientX: 5, clientY: 6 });
+    expect(screen.getByRole("menuitem", { name: "定位到文档" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "展开/收起详情" })).toBeTruthy();
+
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "复制修改后内容" }));
+    expect(writeText).toHaveBeenCalledWith(longAfter);
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    } else {
+      // @ts-expect-error 测试清理：jsdom 默认无 clipboard 属性。
+      delete navigator.clipboard;
+    }
+
+    fireEvent.contextMenu(rich.container.querySelector(".diffcard") as HTMLElement, { clientX: 5, clientY: 6 });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "展开/收起详情" }));
+    expect(screen.getByRole("button", { name: "收起详情" })).toBeTruthy();
+
+    fireEvent.contextMenu(rich.container.querySelector(".diffcard") as HTMLElement, { clientX: 5, clientY: 6 });
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "定位到文档" }));
+    expect(mocks.revealBlock).toHaveBeenCalledWith("b1");
   });
 
   it("非 pending 态（accepted/rejected）右键不弹菜单", () => {
@@ -569,6 +627,7 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
       const { container } = renderCard({ state });
       fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement);
       expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "拒绝" })).toBeNull();
     }
   });
 
@@ -589,6 +648,7 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     expect(afterLine).not.toContain("data-docx-index");
     fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement);
     expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "拒绝" })).toBeNull();
   });
 
   it("M8: DiffList 对多批次卡片展示聚合状态摘要并支持折叠与展开", () => {

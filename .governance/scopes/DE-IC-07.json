@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "DE-IC-07",
+  "scope_id": "DE-IC-07",
+  "task_id": "DE-IC-07",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "DE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 DE-IC-07：DiffCard 右键迁移 SurfaceContextMenu/CommandRegistry，命令从 ctx.target 读取快照，补导航/复制菜单与冒泡隔离；先不 commit。",
+  "scope_reason": "落地 AUD-INTERACTION-CHROME-01 W4/IC-11。DiffCard 旧菜单只有接受/拒绝且未阻止冒泡；迁移到统一 SurfaceContextMenu 后可获得四边翻转、焦点保护、危险态与分隔线折叠，并补齐既有真实动作的导航/复制入口。",
+  "issue_trace": ".governance/issues/DE-IC-07.md",
+  "allowed_files": [
+    "src/components/de/DiffCard.tsx",
+    "src/components/de/DiffReview.test.tsx",
+    ".governance/issues/DE-IC-07.md",
+    ".governance/scopes/DE-IC-07.json"
+  ],
+  "forbidden_files": [
+    "src/services/commandRegistry.ts",
+    "src/components/ui/**",
+    "src/components/shell/**",
+    "src/components/ag/**",
+    "src/components/ed/**",
+    "src/components/ws/**",
+    "src/components/prv/**",
+    "src-tauri/**",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "未新增 it()，断言并入既有 DiffReview 用例，避免修改 DE 前端基线 110。",
+    "本 Scope 未登记进 .governance/active_scope.json（当前主指针由并行组维护）。"
+  ]
+}

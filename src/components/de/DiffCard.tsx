@@ -19,7 +19,8 @@ import {
   tryLocateDiffSync,
   type LocateOutcome,
 } from "../../diffCore";
-import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { SurfaceContextMenu } from "../ui/ContextMenu";
+import { registerCommands } from "../../services/commandRegistry";
 import { useAgentWindowMode } from "../ag/AgentSessionContext";
 import { dispatchFloatAction } from "../../services/agentFloatBridge";
 
@@ -43,6 +44,77 @@ const STATE_BADGE: Record<DiffView["state"], string> = {
 const PREVIEW_LIMIT = 140;
 const HTML_LIKE_RE = /<(?:!DOCTYPE\b|\/?(?:html|head|body|style|script|meta|title|link|p|div|span|h[1-6]|ul|ol|li|table|thead|tbody|tr|th|td|blockquote|pre|code|br|hr|section|article|header|footer|strong|em|b|i|u|a|img)\b)(?:\s[^>]*)?>/i;
 const INTERNAL_BLOCK_PREFIX_RE = /^(?:b_[a-z0-9_-]+|new_block_[a-z0-9_-]+|new_\d+|blk_[a-z0-9_-]+):\s*/i;
+
+/** 当前右键卡片的能力/动作快照；命令只读此对象，不持有权威业务状态（X-FORBID-007）。 */
+interface DiffCardMenuTarget {
+  canAdjudicate: boolean;
+  canLocate: boolean;
+  canExpand: boolean;
+  readableAfter: string;
+  onAccept: () => void;
+  onReject: () => void;
+  onLocate: () => void;
+  onToggleDetail: () => void;
+}
+
+let diffCardMenuCommandsRegistered = false;
+/** 模块级单例注册：N 张 DiffCard 共享一组 diff.card 菜单命令。 */
+function ensureDiffCardMenuCommands(): void {
+  if (diffCardMenuCommandsRegistered) return;
+  diffCardMenuCommandsRegistered = true;
+  registerCommands([
+    {
+      id: "de.diff_card.accept",
+      label: "接受",
+      category: "edit",
+      scope: "workbench",
+      when: (ctx) => Boolean((ctx.target as DiffCardMenuTarget | null)?.canAdjudicate),
+      contextMenus: [{ surface: "diff.card", group: "adjudicate", order: 10 }],
+      run: (ctx) => (ctx.target as DiffCardMenuTarget | null)?.onAccept(),
+    },
+    {
+      id: "de.diff_card.reject",
+      label: "拒绝",
+      category: "edit",
+      scope: "workbench",
+      danger: true,
+      when: (ctx) => Boolean((ctx.target as DiffCardMenuTarget | null)?.canAdjudicate),
+      contextMenus: [{ surface: "diff.card", group: "adjudicate", order: 20 }],
+      run: (ctx) => (ctx.target as DiffCardMenuTarget | null)?.onReject(),
+    },
+    {
+      id: "de.diff_card.locate",
+      label: "定位到文档",
+      category: "navigation",
+      scope: "workbench",
+      when: (ctx) => Boolean((ctx.target as DiffCardMenuTarget | null)?.canLocate),
+      contextMenus: [{ surface: "diff.card", group: "navigate", order: 10 }],
+      run: (ctx) => (ctx.target as DiffCardMenuTarget | null)?.onLocate(),
+    },
+    {
+      id: "de.diff_card.toggle_detail",
+      label: "展开/收起详情",
+      category: "view",
+      scope: "workbench",
+      when: (ctx) => Boolean((ctx.target as DiffCardMenuTarget | null)?.canExpand),
+      contextMenus: [{ surface: "diff.card", group: "navigate", order: 20 }],
+      run: (ctx) => (ctx.target as DiffCardMenuTarget | null)?.onToggleDetail(),
+    },
+    {
+      id: "de.diff_card.copy_after",
+      label: "复制修改后内容",
+      category: "edit",
+      scope: "workbench",
+      when: (ctx) => Boolean((ctx.target as DiffCardMenuTarget | null)?.readableAfter),
+      contextMenus: [{ surface: "diff.card", group: "copy", order: 10 }],
+      run: (ctx) => {
+        const text = (ctx.target as DiffCardMenuTarget | null)?.readableAfter;
+        if (text) void navigator.clipboard?.writeText(text);
+      },
+    },
+  ]);
+}
+ensureDiffCardMenuCommands();
 
 function decodeHtmlEntities(text: string): string {
   return text
@@ -435,7 +507,7 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   // DiffCard 右键（CTX-MENU-01）：仅 pending 且可裁决态提供接受/拒绝快捷入口。
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; target: DiffCardMenuTarget } | null>(null);
   const readableBefore = readableDiffContent(before);
   const readableAfter = readableDiffContent(after);
   const longPreview = readableBefore.length > PREVIEW_LIMIT
@@ -560,18 +632,26 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
       });
   };
 
-  // DiffCard 右键菜单（仅 pending 且非 readonly：接受/拒绝；动作复用 de.accept/reject_diff）。
+  // DiffCard 右键菜单（SYS-IC-01）：commands 从 ctx.target 读当前卡快照；
+  // 必须阻止冒泡，避免会话流中误触外层 agent.message 菜单或全局兜底。
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
-    if (state !== "pending" || readonly || previewQueued || actingRef.current) return;
-    setCtxMenu({ x: event.clientX, y: event.clientY });
+    event.stopPropagation();
+    setCtxMenu({
+      x: event.clientX,
+      y: event.clientY,
+      target: {
+        canAdjudicate: state === "pending" && !readonly && !previewQueued && !acting,
+        canLocate,
+        canExpand,
+        readableAfter,
+        onAccept: () => runCardAction(doAcceptDiff),
+        onReject: () => runCardAction(doRejectDiff),
+        onLocate,
+        onToggleDetail: () => setExpanded((v) => !v),
+      },
+    });
   };
-  const ctxMenuItems: ContextMenuDef[] | null = ctxMenu && state === "pending" && !readonly && !previewQueued && !acting
-    ? [
-        { type: "item", id: "accept", label: "接受", onSelect: () => runCardAction(doAcceptDiff) },
-        { type: "item", id: "reject", label: "拒绝", onSelect: () => runCardAction(doRejectDiff) },
-      ]
-    : null;
 
   const onJumpSuperseded = () => {
     if (!supersededById || typeof document === "undefined") return;
@@ -868,8 +948,15 @@ export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
           )}
         </div>
       )}
-      {ctxMenu && ctxMenuItems && (
-        <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
+      {ctxMenu && (
+        <SurfaceContextMenu
+          surface="diff.card"
+          context={{ target: ctxMenu.target }}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onClose={() => setCtxMenu(null)}
+          ariaLabel="修改卡操作"
+        />
       )}
     </div>
   );
