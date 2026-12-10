@@ -221,6 +221,7 @@
         "src/services/visualCapture*",
         "src/offscreen/**",
         "src/services/uiCommandRegistry*",
+        "src/services/commandRegistry*",
         "src/services/uiInteractionLock*",
         "src/services/binderEvents*",
         "src/store/closeStore*",

@@ -232,7 +232,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.SYS.frontend_owned).toBe(8); // 2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx（BR-SYS-DATA-017）；此前新增 SettingsPlaceholders.test.tsx、themeStore.test.ts、binderEvents.test.ts
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(121); // 2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx +5（116→121）；此前 +2 设置页渲染、+1 themeStore、+2 binderEvents；2026-12-07：AG-EMB-01 +6（96→102）；Wave 6 +1；Wave 5 +3。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(127); // 2026-12-10：SYS-IC-W1 新增 CommandRegistry/右键菜单/浮窗菜单命令用例 +6（121→127）；2026-12-09：SYS-AG-AUD-P0 新增 FloatingAgentApp.test.tsx +5（116→121）；此前 +2 设置页渲染、+1 themeStore、+2 binderEvents；2026-12-07：AG-EMB-01 +6（96→102）；Wave 6 +1；Wave 5 +3。
     expect(inventory.modules.WS.frontend_owned).toBe(3); // 2026-12-09：L0-2 新增 workspaceService.switch.test.ts（BR-WS-STATE-010 覆盖）
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')

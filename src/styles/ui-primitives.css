@@ -199,6 +199,45 @@ html[data-theme="dark"] .ui-dialog-overlay { background: rgba(0, 0, 0, 0.55); }
 .ui-menu__item.is-danger { color: var(--accent-text); }
 .ui-menu__item.is-danger:hover:not(:disabled),
 .ui-menu__item.is-danger:focus-visible { background: var(--rust-bg); }
+.ui-menu__item.has-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ui-menu__check {
+  width: 14px;
+  flex: 0 0 14px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--accent-text);
+}
+.ui-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-menu__shortcut {
+  flex: 0 0 auto;
+  margin-left: 14px;
+  font-size: 11px;
+  color: var(--ink-4);
+  letter-spacing: 0.02em;
+}
+.ui-menu__arrow {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  font-size: 10px;
+  color: var(--ink-4);
+}
+.ui-menu__item.is-submenu-open {
+  background: var(--bg-overlay);
+  color: var(--ink);
+}
+.ui-menu--submenu {
+  z-index: calc(var(--z-dropdown) + 1);
+}
 .ui-menu__separator { height: 0.5px; margin: 4px 6px; background: var(--rule); }
 
 /* —— Toast —— */

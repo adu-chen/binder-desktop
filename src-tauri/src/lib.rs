@@ -205,6 +205,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("sys.close_agent_window");
     reg.register("sys.finish_agent_float_drag");
     reg.register("sys.close_all_agent_windows");
+    reg.register("sys.sync_native_menu");
     reg.register("ws.create_doc");
     reg.register("ws.create_folder");
     reg.register("ws.rename_doc");
@@ -419,6 +420,7 @@ fn dispatch(
             "sys.close_agent_window" => ipc::agent_float::route_close_agent_window(&request, &app),
             "sys.finish_agent_float_drag" => ipc::agent_float::route_finish_agent_float_drag(&request, &app),
             "sys.close_all_agent_windows" => ipc::agent_float::route_close_all_agent_windows(&app),
+            "sys.sync_native_menu" => ipc::native_menu::route_sync_native_menu(&request, &app),
             "ws.create_doc" => route_create_doc(&request, &state),
             "ws.create_folder" => route_create_folder(&request, &state),
             "ws.rename_doc" => route_rename_doc(&request, &state),
@@ -699,98 +701,7 @@ fn sys_sync_ude_op_catalog(
     }))
 }
 
-#[cfg(target_os = "macos")]
-const MENU_EDIT_SELECT_ALL_ID: &str = "edit.select_all";
-/// 原生 View → 外观 菜单：只广播偏好，主题解析仍由前端 themeStore 统一负责。
-const MENU_THEME_SYSTEM_ID: &str = "view.theme.system";
-const MENU_THEME_LIGHT_ID: &str = "view.theme.light";
-const MENU_THEME_DARK_ID: &str = "view.theme.dark";
-
-/// macOS 菜单栏（与 Tauri 默认菜单结构对齐），仅将 Edit -> Select All（⌘A）从
-/// `PredefinedMenuItem::select_all` 替换为受控菜单项：AppKit 原生 `selectAll:` 会在
-/// 派发前拦截 ⌘A、绕过前端 `keydown` 并在分页 ProseMirror / 表格编辑器 / 预览面失效。
-/// 改为广播 `sys:menu-select-all` 后，由前端统一按当前焦点上下文执行全选。
-#[cfg(target_os = "macos")]
-fn build_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-
-    let app_name = app.package_info().name.clone();
-    let app_submenu = Submenu::with_items(
-        app,
-        app_name,
-        true,
-        &[
-            &PredefinedMenuItem::about(app, None, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
-        ],
-    )?;
-
-    let file_submenu = Submenu::with_items(
-        app,
-        "File",
-        true,
-        &[&PredefinedMenuItem::close_window(app, None)?],
-    )?;
-
-    let select_all_item = MenuItem::with_id(
-        app,
-        MENU_EDIT_SELECT_ALL_ID,
-        "Select All",
-        true,
-        Some("CmdOrCtrl+A"),
-    )?;
-    let edit_submenu = Submenu::with_items(
-        app,
-        "Edit",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &select_all_item,
-        ],
-    )?;
-
-    let theme_system_item =
-        MenuItem::with_id(app, MENU_THEME_SYSTEM_ID, "Follow System", true, None::<&str>)?;
-    let theme_light_item =
-        MenuItem::with_id(app, MENU_THEME_LIGHT_ID, "Light", true, None::<&str>)?;
-    let theme_dark_item =
-        MenuItem::with_id(app, MENU_THEME_DARK_ID, "Dark", true, None::<&str>)?;
-    let view_submenu = Submenu::with_items(
-        app,
-        "View",
-        true,
-        &[&theme_system_item, &theme_light_item, &theme_dark_item],
-    )?;
-
-    let window_submenu = Submenu::with_items(
-        app,
-        "Window",
-        true,
-        &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, None)?,
-        ],
-    )?;
-
-    Menu::with_items(
-        app,
-        &[&app_submenu, &file_submenu, &edit_submenu, &view_submenu, &window_submenu],
-    )
-}
+// SYS-IC-02：原生 macOS 菜单栏、命令桥与动态状态同步已统一收敛至 `ipc::native_menu`。
 
 /// SYS-UPG-02：离屏渲染辅助窗口最小 IPC 白名单（防止渲染不可信文档时越权触发写盘/账号/代理命令）。
 pub(crate) fn is_offscreen_command_allowed(command: &str) -> bool {
@@ -840,6 +751,7 @@ pub fn run() {
         .manage(ipc::ui_bridge::UiBridgeHub::default())
         .manage(ipc::offscreen_renderer::OffscreenRendererHub::default())
         .manage(ipc::agent_float::AgentFloatHub::default())
+        .manage(ipc::native_menu::NativeMenuHub::default())
         .manage(action_engine::ActionRegistryHub::default())
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Moved(_) => {
@@ -902,35 +814,7 @@ pub fn run() {
             }).build())
         .plugin(tauri_plugin_dialog::init())
         .on_menu_event(|app, event| {
-            #[cfg(target_os = "macos")]
-            if event.id() == MENU_EDIT_SELECT_ALL_ID {
-                let focused = app
-                    .webview_windows()
-                    .into_values()
-                    .find(|win| win.is_focused().unwrap_or(false));
-                if let Some(win) = focused {
-                    let _ = win.emit("sys:menu-select-all", ());
-                } else if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.emit("sys:menu-select-all", ());
-                } else {
-                    let _ = app.emit("sys:menu-select-all", ());
-                }
-            }
-            let theme_preference = if event.id() == MENU_THEME_SYSTEM_ID {
-                Some("system")
-            } else if event.id() == MENU_THEME_LIGHT_ID {
-                Some("light")
-            } else if event.id() == MENU_THEME_DARK_ID {
-                Some("dark")
-            } else {
-                None
-            };
-            if let Some(preference) = theme_preference {
-                // 广播到主窗口与所有独立悬浮窗口，保持外观一致。
-                let _ = app.emit("sys:theme-preference", preference);
-            }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (app, event);
+            ipc::native_menu::handle_menu_event(app, event.id().as_ref());
         })
         .setup(|app| {
             clamp_initial_window_width(&app.handle());
@@ -938,8 +822,7 @@ pub fn run() {
             ag::dev_log::attach_app_handle(&app.handle());
             #[cfg(target_os = "macos")]
             {
-                let menu = build_macos_app_menu(&app.handle())?;
-                app.set_menu(menu)?;
+                ipc::native_menu::install_macos_app_menu(&app.handle())?;
                 macos_exit_guard::install(&app.handle())
                     .map_err(std::io::Error::other)?;
             }

@@ -19,7 +19,18 @@ import { LeftRail } from "./LeftRail";
 import * as feDevLog from "../../services/feDevLog";
 import { triggerUiSpotlight } from "../../services/uiCommandRegistry";
 import { UiSpotlightOverlay, isRectOccludedByModal } from "./UiSpotlightOverlay";
-import { Button, ContextMenu as UiContextMenu, Dialog, Input, Popover, Toast } from "../ui";
+import {
+  Button,
+  ContextMenu as UiContextMenu,
+  Dialog,
+  Input,
+  Popover,
+  SurfaceContextMenu,
+  Toast,
+  computeMenuPosition,
+} from "../ui";
+import { ShortcutHelpDialog } from "./ShortcutHelpDialog";
+import { registerCommand, resetCommandRegistryForTest } from "../../services/commandRegistry";
 import { workspaceShell } from "../../store/workspaceShell";
 import { WorkspaceRemoveDialog } from "../ws/WorkspaceRemoveDialog";
 
@@ -699,6 +710,71 @@ describe("ContextMenu 统一右键菜单（CTX-MENU-01）", () => {
     expect(container.querySelector(".ctx-menu-sep")).toBeTruthy();
     fireEvent.mouseDown(item);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("SYS-IC-01: 统一 ContextMenu 支持四边翻转、快捷键列、勾选态、一级子菜单键盘导航与 SurfaceContextMenu 自动汇聚", () => {
+    expect(computeMenuPosition(980, 760, 200, 150, 1000, 800)).toEqual({ left: 780, top: 610 });
+
+    const onSubSelect = vi.fn();
+    const onClose = vi.fn();
+    const view = render(
+      <UiContextMenu
+        ariaLabel="增强菜单"
+        items={[
+          { type: "item", id: "chk", label: "显示侧栏", checked: true, shortcut: "⌘B", onSelect: vi.fn() },
+          {
+            type: "item",
+            id: "new",
+            label: "新建",
+            submenu: [
+              { type: "item", id: "new-doc", label: "新建文档", shortcut: "⌘N", onSelect: onSubSelect },
+            ],
+          },
+        ]}
+        x={20}
+        y={20}
+        onClose={onClose}
+      />,
+    );
+    const checkedItem = screen.getByRole("menuitemcheckbox", { name: "显示侧栏" });
+    expect(checkedItem.getAttribute("aria-checked")).toBe("true");
+    expect(view.container.textContent).toContain("⌘B");
+
+    const menu = screen.getByRole("menu", { name: "增强菜单" });
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.keyDown(menu, { key: "ArrowRight" });
+    expect(screen.getByRole("menu", { name: "新建" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "新建文档" }));
+    expect(onSubSelect).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    resetCommandRegistryForTest();
+    const onSurfaceAction = vi.fn();
+    const dispose = registerCommand({
+      id: "test.surface_copy",
+      label: "复制块",
+      category: "edit",
+      shortcut: "Mod+Shift+C",
+      contextMenus: [{ surface: "preview.content", group: "copy", order: 1 }],
+      run: onSurfaceAction,
+    });
+    try {
+      const surfaceView = render(
+        <SurfaceContextMenu surface="preview.content" x={10} y={10} onClose={vi.fn()} />,
+      );
+      fireEvent.mouseDown(screen.getByRole("menuitem", { name: "复制块" }));
+      expect(onSurfaceAction).toHaveBeenCalledTimes(1);
+      surfaceView.unmount();
+
+      const helpView = render(<ShortcutHelpDialog open onClose={vi.fn()} />);
+      expect(screen.getByRole("dialog", { name: "快捷键速查" })).toBeTruthy();
+      expect(screen.getByText("复制块")).toBeTruthy();
+      helpView.unmount();
+    } finally {
+      dispose();
+      resetCommandRegistryForTest();
+    }
   });
 });
 describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {

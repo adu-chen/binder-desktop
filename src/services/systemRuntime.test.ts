@@ -90,6 +90,18 @@ import {
   resolveOpenMode,
   resolvePreviewKind,
 } from "../types/fileFormats";
+import {
+  detectShortcutConflicts,
+  executeCommand,
+  formatShortcut,
+  getCommand,
+  installGlobalContextMenuGuard,
+  installGlobalKeybindingDispatcher,
+  registerCommand,
+  registerCommands,
+  resetCommandRegistryForTest,
+  resolveSurfaceMenu,
+} from "./commandRegistry";
 
 // Migrated intact from src/services/closeService.test.ts.
 {
@@ -2508,6 +2520,210 @@ describe("SYS-WAVE6-AUDIT-FIX-01: F2 表格 8px 微溢出容差、表级去重�
       expect(brokenImgs[0]?.metrics.src).toBe("media/missing-diagram.png");
     } finally {
       root.remove();
+    }
+  });
+});
+
+describe("SYS-IC-01: CommandRegistry、快捷键分发、全局右键兜底与自动右键菜单聚合", () => {
+  beforeEach(() => {
+    resetCommandRegistryForTest();
+  });
+
+  afterEach(() => {
+    resetCommandRegistryForTest();
+  });
+
+  it("命令注册栈支持局部覆盖与卸载还原，并准确检出同 scope 快捷键冲突", async () => {
+    const fallbackRun = vi.fn();
+    const canvasRun = vi.fn();
+
+    const disposeFallback = registerCommand({
+      id: "doc.save",
+      label: "保存",
+      shortcut: "Mod+S",
+      scope: "workbench",
+      run: fallbackRun,
+    });
+    const disposeCanvas = registerCommand({
+      id: "doc.save",
+      label: "保存表格",
+      shortcut: "Mod+S",
+      scope: "sheet",
+      run: canvasRun,
+    });
+
+    expect(getCommand("doc.save")?.label).toBe("保存表格");
+    await executeCommand("doc.save");
+    expect(canvasRun).toHaveBeenCalledTimes(1);
+    expect(fallbackRun).not.toHaveBeenCalled();
+
+    disposeCanvas();
+    expect(getCommand("doc.save")?.label).toBe("保存");
+    await executeCommand("doc.save");
+    expect(fallbackRun).toHaveBeenCalledTimes(1);
+
+    const disposeConflict = registerCommands([
+      {
+        id: "file.dup_save",
+        label: "冲突保存",
+        shortcut: "Mod+s",
+        scope: "workbench",
+        run: vi.fn(),
+      },
+      {
+        id: "sheet.save",
+        label: "表格内保存",
+        shortcut: "Mod+S",
+        scope: "sheet",
+        run: vi.fn(),
+      },
+    ]);
+    const conflicts = detectShortcutConflicts();
+    expect(conflicts).toEqual([
+      { shortcut: "Mod+S", scope: "workbench", commandIds: ["doc.save", "file.dup_save"] },
+    ]);
+    expect(formatShortcut("Mod+Shift+S", "mac")).toBe("⇧⌘S");
+    expect(formatShortcut("Mod+Shift+S", "other")).toBe("Ctrl+Shift+S");
+    expect(formatShortcut("Mod+/", "mac")).toBe("⌘/");
+
+    disposeConflict();
+    disposeFallback();
+  });
+
+  it("resolveSurfaceMenu 自动按组聚合、折叠空分隔线、归拢一级子菜单并派生快捷键/勾选/禁用态", () => {
+    const dispose = registerCommands([
+      {
+        id: "ws.new_doc",
+        label: "新建文档",
+        shortcut: "Mod+N",
+        contextMenus: [{ surface: "fileTree.folder", group: "create", order: 10, submenu: "新建" }],
+        run: vi.fn(),
+      },
+      {
+        id: "ws.new_folder",
+        label: "新建文件夹",
+        contextMenus: [{ surface: "fileTree.folder", group: "create", order: 20, submenu: "新建" }],
+        run: vi.fn(),
+      },
+      {
+        id: "ws.hidden_action",
+        label: "隐藏项",
+        when: () => false,
+        contextMenus: [{ surface: "fileTree.folder", group: "hiddenGroup", order: 30 }],
+        run: vi.fn(),
+      },
+      {
+        id: "ws.delete_folder",
+        label: "删除文件夹",
+        danger: true,
+        disabled: (ctx) => Boolean(ctx.readOnly),
+        contextMenus: [{ surface: "fileTree.folder", group: "danger", order: 90 }],
+        run: vi.fn(),
+      },
+    ]);
+
+    const items = resolveSurfaceMenu("fileTree.folder", { readOnly: true });
+    expect(items).toHaveLength(3);
+    expect(items[0].type).toBe("item");
+    if (items[0].type === "item") {
+      expect(items[0].label).toBe("新建");
+      expect(items[0].submenu).toHaveLength(2);
+    }
+    expect(items[1].type).toBe("separator");
+    expect(items[2].type).toBe("item");
+    if (items[2].type === "item") {
+      expect(items[2].label).toBe("删除文件夹");
+      expect(items[2].danger).toBe(true);
+      expect(items[2].disabled).toBe(true);
+    }
+    dispose();
+  });
+
+  it("全局快捷键分发器守卫 IME 组合态、隔离输入框焦点并拦截生产态 WebView 泄漏键", () => {
+    const globalRun = vi.fn();
+    const inputAllowedRun = vi.fn();
+    const disposeCmds = registerCommands([
+      {
+        id: "test.alpha",
+        label: "Alpha",
+        shortcut: "Mod+K",
+        scope: "global",
+        allowInInput: false,
+        run: globalRun,
+      },
+      {
+        id: "test.help",
+        label: "Help",
+        shortcut: "Mod+/",
+        scope: "global",
+        allowInInput: true,
+        run: inputAllowedRun,
+      },
+    ]);
+    const stopDispatcher = installGlobalKeybindingDispatcher({ isDev: false, platform: "mac" });
+    try {
+      const imeEv = new KeyboardEvent("keydown", { key: "/", metaKey: true, cancelable: true });
+      Object.defineProperty(imeEv, "isComposing", { value: true });
+      window.dispatchEvent(imeEv);
+      expect(inputAllowedRun).not.toHaveBeenCalled();
+
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      input.focus();
+      try {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, cancelable: true }));
+        expect(globalRun).not.toHaveBeenCalled();
+
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, cancelable: true }));
+        expect(inputAllowedRun).toHaveBeenCalledTimes(1);
+      } finally {
+        input.remove();
+      }
+
+      const reloadEv = new KeyboardEvent("keydown", { key: "r", metaKey: true, cancelable: true });
+      window.dispatchEvent(reloadEv);
+      expect(reloadEv.defaultPrevented).toBe(true);
+
+      const f5Ev = new KeyboardEvent("keydown", { key: "F5", cancelable: true });
+      window.dispatchEvent(f5Ev);
+      expect(f5Ev.defaultPrevented).toBe(true);
+
+      const backEv = new KeyboardEvent("keydown", { key: "[", metaKey: true, cancelable: true });
+      window.dispatchEvent(backEv);
+      expect(backEv.defaultPrevented).toBe(true);
+    } finally {
+      stopDispatcher();
+      disposeCmds();
+    }
+  });
+
+  it("全局右键兜底屏蔽空白面 WKWebView 原生菜单，仅放行可编辑原生输入控件与开发态 Shift+右键", () => {
+    const stopProd = installGlobalContextMenuGuard({ isDev: false });
+    const blank = document.createElement("div");
+    const input = document.createElement("input");
+    input.type = "text";
+    document.body.append(blank, input);
+    try {
+      const blankEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      blank.dispatchEvent(blankEv);
+      expect(blankEv.defaultPrevented).toBe(true);
+
+      const inputEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      input.dispatchEvent(inputEv);
+      expect(inputEv.defaultPrevented).toBe(false);
+    } finally {
+      stopProd();
+    }
+
+    const stopDev = installGlobalContextMenuGuard({ isDev: true });
+    try {
+      const devShiftEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, shiftKey: true });
+      blank.dispatchEvent(devShiftEv);
+      expect(devShiftEv.defaultPrevented).toBe(false);
+    } finally {
+      stopDev();
+      blank.remove();
+      input.remove();
     }
   });
 });

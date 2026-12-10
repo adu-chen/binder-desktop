@@ -8,8 +8,15 @@ export { Dialog } from "./Dialog";
 export type { DialogProps } from "./Dialog";
 export { Popover } from "./Popover";
 export type { PopoverPlacement, PopoverProps } from "./Popover";
-export { ContextMenu } from "./ContextMenu";
-export type { ContextMenuEntry, ContextMenuItem, ContextMenuProps, ContextMenuSeparator } from "./ContextMenu";
+export { ContextMenu, SurfaceContextMenu, computeMenuPosition } from "./ContextMenu";
+export type {
+  ContextMenuClassNames,
+  ContextMenuEntry,
+  ContextMenuItem,
+  ContextMenuProps,
+  ContextMenuSeparator,
+  SurfaceContextMenuProps,
+} from "./ContextMenu";
 export { Toast } from "./Toast";
 export type { ToastProps, ToastTone } from "./Toast";
 export { createFocusTrap, getFocusableElements, useFocusTrap, FOCUSABLE_SELECTOR } from "./focusTrap";

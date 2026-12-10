@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod agent_float;
+pub mod native_menu;
 pub mod offscreen_renderer;
 pub mod ui_bridge;
 

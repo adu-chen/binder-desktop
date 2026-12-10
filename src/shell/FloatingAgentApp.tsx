@@ -1,9 +1,16 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setThemePreference } from "../store/themeStore";
 import { AgentPanel } from "../components/ag/AgentPanel";
 import { getFloatingSessionId, startAgentFloatClient } from "../services/agentFloatBridge";
 import { initReferenceDragBridge } from "../services/referenceDrag";
+import {
+  executeCommand,
+  installGlobalContextMenuGuard,
+  installGlobalKeybindingDispatcher,
+  registerCommands,
+} from "../services/commandRegistry";
 
 function isSelectableInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
   if (el instanceof HTMLTextAreaElement) return true;
@@ -31,10 +38,19 @@ function dispatchFloatingSelectAll(): void {
   }
 }
 
+function dispatchFloatingEditFallback(action: "undo" | "redo" | "cut" | "copy" | "paste"): void {
+  if (typeof document === "undefined" || typeof document.execCommand !== "function") return;
+  try {
+    document.execCommand(action);
+  } catch {
+    // ignore unsupported environment
+  }
+}
+
 /**
  * 独立 OS 级悬浮 Agent 会话窗口根组件（Scheme B）。
  * 挂载单会话 AgentPanel（windowMode="floating"），与主窗口通过 agentFloatBridge 实时同步状态、
- * 代理执行 Diff/Turn/决策操作，并承接跨窗口拖拽引用、主题切换与窗口级 Cmd+A 全选。
+ * 代理执行 Diff/Turn/决策操作，并承接跨窗口拖拽引用、主题切换与窗口级编辑命令。
  */
 /**
  * @GOV
@@ -48,17 +64,99 @@ export function FloatingAgentApp() {
   const sessionId = getFloatingSessionId();
 
   useEffect(() => {
+    const isDev = Boolean(import.meta.env?.DEV);
     const stopFloatClient = startAgentFloatClient(sessionId);
     const stopDragBridge = initReferenceDragBridge();
+    const stopContextMenuGuard = installGlobalContextMenuGuard({ isDev });
+    const stopKeybindingDispatcher = installGlobalKeybindingDispatcher({ isDev });
+    const unregisterFloatCommands = registerCommands([
+      {
+        id: "edit.select_all",
+        label: "全选",
+        category: "edit",
+        shortcut: "Mod+A",
+        scope: "global",
+        run: () => dispatchFloatingSelectAll(),
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "global",
+        run: () => dispatchFloatingEditFallback("undo"),
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "global",
+        run: () => dispatchFloatingEditFallback("redo"),
+      },
+      {
+        id: "edit.cut",
+        label: "剪切",
+        category: "edit",
+        shortcut: "Mod+X",
+        scope: "global",
+        run: () => dispatchFloatingEditFallback("cut"),
+      },
+      {
+        id: "edit.copy",
+        label: "复制",
+        category: "edit",
+        shortcut: "Mod+C",
+        scope: "global",
+        run: () => dispatchFloatingEditFallback("copy"),
+      },
+      {
+        id: "edit.paste",
+        label: "粘贴",
+        category: "edit",
+        shortcut: "Mod+V",
+        scope: "global",
+        run: () => dispatchFloatingEditFallback("paste"),
+      },
+      {
+        id: "window.close",
+        label: "关闭悬浮窗",
+        category: "window",
+        shortcut: "Mod+W",
+        scope: "global",
+        allowInInput: true,
+        run: () => {
+          void getCurrentWindow().close();
+        },
+      },
+    ]);
 
     let unlistenSelectAll: (() => void) | null = null;
     let unlistenTheme: (() => void) | null = null;
+    let unlistenMenuCommand: (() => void) | null = null;
 
     void listen("sys:menu-select-all", () => {
       dispatchFloatingSelectAll();
     })
       .then((fn) => {
         unlistenSelectAll = fn;
+      })
+      .catch(() => {});
+
+    void listen<string | { commandId?: string }>("sys:menu-command", (event) => {
+      const payload = event.payload;
+      const commandId =
+        typeof payload === "string"
+          ? payload
+          : typeof payload?.commandId === "string"
+            ? payload.commandId
+            : "";
+      if (commandId) {
+        void executeCommand(commandId);
+      }
+    })
+      .then((fn) => {
+        unlistenMenuCommand = fn;
       })
       .catch(() => {});
 
@@ -74,9 +172,13 @@ export function FloatingAgentApp() {
       .catch(() => {});
 
     return () => {
+      unregisterFloatCommands();
+      stopKeybindingDispatcher();
+      stopContextMenuGuard();
       stopFloatClient();
       stopDragBridge();
       unlistenSelectAll?.();
+      unlistenMenuCommand?.();
       unlistenTheme?.();
     };
   }, [sessionId]);

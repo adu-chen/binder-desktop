@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceShell } from "../store/workspaceShell";
@@ -7,8 +7,16 @@ import { onIpcReauthRequired } from "../services/ipcClient";
 import { requestClose } from "../services/closeService";
 import { acctStore } from "../store/acctStore";
 import { closeStore } from "../store/closeStore";
-import { setThemePreference } from "../store/themeStore";
+import { getThemePreference, setThemePreference, useThemePreference } from "../store/themeStore";
+import {
+  executeCommand,
+  installGlobalContextMenuGuard,
+  installGlobalKeybindingDispatcher,
+  registerCommands,
+  scheduleNativeMenuSync,
+} from "../services/commandRegistry";
 import { CloseConfirmDialog } from "../components/shell/CloseConfirmDialog";
+import { ShortcutHelpDialog } from "../components/shell/ShortcutHelpDialog";
 import { Welcome } from "./Welcome";
 import { Workbench } from "./Workbench";
 
@@ -43,7 +51,7 @@ function selectAllWithinElement(el: HTMLElement): void {
   selection.addRange(range);
 }
 
-/** 统一全选路由（接收 macOS 原生菜单 sys:menu-select-all）：输入控件原生全选 → 活跃文档视图接管 → 其他 contenteditable 兜底。 */
+/** 统一全选路由（接收 macOS 原生菜单 sys:menu-select-all / sys:menu-command）：输入控件原生全选 → 活跃文档视图接管 → 其他 contenteditable 兜底。 */
 function dispatchUnifiedSelectAll(): void {
   const active = document.activeElement;
   if (isSelectableInput(active)) {
@@ -59,6 +67,16 @@ function dispatchUnifiedSelectAll(): void {
   }
 }
 
+/** 原生编辑命令兜底（当无更高优先级的画布/编辑器接管时，对当前焦点输入控件执行浏览器原生编辑动作）。 */
+function dispatchNativeEditFallback(action: "undo" | "redo" | "cut" | "copy" | "paste"): void {
+  if (typeof document === "undefined" || typeof document.execCommand !== "function") return;
+  try {
+    document.execCommand(action);
+  } catch {
+    // 非受支持环境静默忽略
+  }
+}
+
 /**
  * @GOV
  * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022
@@ -69,6 +87,8 @@ function dispatchUnifiedSelectAll(): void {
  */
 export function App() {
   const { activeWorkspace } = useWorkspaceShell();
+  const themePreference = useThemePreference();
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   useEffect(() => {
     void restoreActiveWorkspace();
@@ -77,12 +97,140 @@ export function App() {
     });
   }, []);
 
+  // SYS-IC-01：安装全局右键兜底（消除 WKWebView Reload/Inspect 泄漏）与统一快捷键分发器。
+  useEffect(() => {
+    const isDev = Boolean(import.meta.env?.DEV);
+    const stopContextMenuGuard = installGlobalContextMenuGuard({ isDev });
+    const stopKeybindingDispatcher = installGlobalKeybindingDispatcher({ isDev });
+    const unregisterGlobalCommands = registerCommands([
+      {
+        id: "edit.select_all",
+        label: "全选",
+        category: "edit",
+        shortcut: "Mod+A",
+        scope: "global",
+        nativeMenu: true,
+        run: () => dispatchUnifiedSelectAll(),
+      },
+      {
+        id: "edit.undo",
+        label: "撤销",
+        category: "edit",
+        shortcut: "Mod+Z",
+        scope: "global",
+        nativeMenu: true,
+        run: () => dispatchNativeEditFallback("undo"),
+      },
+      {
+        id: "edit.redo",
+        label: "重做",
+        category: "edit",
+        shortcut: "Mod+Shift+Z",
+        scope: "global",
+        nativeMenu: true,
+        run: () => dispatchNativeEditFallback("redo"),
+      },
+      {
+        id: "edit.cut",
+        label: "剪切",
+        category: "edit",
+        shortcut: "Mod+X",
+        scope: "global",
+        nativeMenu: true,
+        run: () => dispatchNativeEditFallback("cut"),
+      },
+      {
+        id: "edit.copy",
+        label: "复制",
+        category: "edit",
+        shortcut: "Mod+C",
+        scope: "global",
+        nativeMenu: true,
+        run: () => dispatchNativeEditFallback("copy"),
+      },
+      {
+        id: "edit.paste",
+        label: "粘贴",
+        category: "edit",
+        shortcut: "Mod+V",
+        scope: "global",
+        nativeMenu: true,
+        run: () => dispatchNativeEditFallback("paste"),
+      },
+      {
+        id: "view.theme.system",
+        label: "跟随系统外观",
+        category: "view",
+        scope: "global",
+        nativeMenu: true,
+        checked: () => getThemePreference() === "system",
+        run: () => setThemePreference("system"),
+      },
+      {
+        id: "view.theme.light",
+        label: "浅色外观",
+        category: "view",
+        scope: "global",
+        nativeMenu: true,
+        checked: () => getThemePreference() === "light",
+        run: () => setThemePreference("light"),
+      },
+      {
+        id: "view.theme.dark",
+        label: "深色外观",
+        category: "view",
+        scope: "global",
+        nativeMenu: true,
+        checked: () => getThemePreference() === "dark",
+        run: () => setThemePreference("dark"),
+      },
+      {
+        id: "window.close",
+        label: "关闭窗口",
+        category: "window",
+        shortcut: "Mod+Shift+W",
+        scope: "global",
+        allowInInput: true,
+        nativeMenu: true,
+        run: () => {
+          void requestClose();
+        },
+      },
+      {
+        id: "help.shortcuts",
+        label: "快捷键速查",
+        category: "help",
+        shortcut: "Mod+/",
+        scope: "global",
+        allowInInput: true,
+        nativeMenu: true,
+        run: () => setShortcutHelpOpen((prev) => !prev),
+      },
+    ]);
+
+    return () => {
+      unregisterGlobalCommands();
+      stopKeybindingDispatcher();
+      stopContextMenuGuard();
+    };
+  }, []);
+
+  // 同步外观勾选态至 macOS 原生菜单栏。
+  useEffect(() => {
+    scheduleNativeMenuSync(() => [
+      { id: "view.theme.system", enabled: true, checked: themePreference === "system" },
+      { id: "view.theme.light", enabled: true, checked: themePreference === "light" },
+      { id: "view.theme.dark", enabled: true, checked: themePreference === "dark" },
+    ]);
+  }, [themePreference]);
+
   useEffect(() => {
     const appWindow = getCurrentWindow();
     let unlisten: (() => void) | null = null;
     let unlistenExitRequested: (() => void) | null = null;
     let unlistenSelectAll: (() => void) | null = null;
     let unlistenThemePreference: (() => void) | null = null;
+    let unlistenMenuCommand: (() => void) | null = null;
 
     /**
      * @GOV
@@ -133,6 +281,26 @@ export function App() {
         console.error(`menu select-all hook failed ${String(e)}`);
       });
 
+    // 原生菜单统一命令桥（SYS-IC-02）：接收 sys:menu-command 并路由至 CommandRegistry。
+    void listen<string | { commandId?: string }>("sys:menu-command", (event) => {
+      const payload = event.payload;
+      const commandId =
+        typeof payload === "string"
+          ? payload
+          : typeof payload?.commandId === "string"
+            ? payload.commandId
+            : "";
+      if (commandId) {
+        void executeCommand(commandId);
+      }
+    })
+      .then((fn) => {
+        unlistenMenuCommand = fn;
+      })
+      .catch((e) => {
+        console.error(`menu command bridge hook failed ${String(e)}`);
+      });
+
     // 原生 View → 外观 菜单：系统菜单只广播偏好，主题解析仍由 themeStore 统一负责。
     void listen<string>("sys:theme-preference", (event) => {
       const preference = event.payload;
@@ -151,6 +319,7 @@ export function App() {
       unlisten?.();
       unlistenExitRequested?.();
       unlistenSelectAll?.();
+      unlistenMenuCommand?.();
       unlistenThemePreference?.();
     };
   }, []);
@@ -159,6 +328,7 @@ export function App() {
     <>
       {activeWorkspace ? <Workbench /> : <Welcome />}
       <CloseConfirmDialog />
+      <ShortcutHelpDialog open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
     </>
   );
 }

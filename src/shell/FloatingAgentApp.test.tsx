@@ -15,6 +15,13 @@ const mockInitReferenceDragBridge = vi.fn(() => mockStopDragBridge);
 const mockGetFloatingSessionId = vi.fn(() => "sess-float-01");
 const mockSetThemePreference = vi.fn();
 const mockAgentPanelProps = vi.fn();
+const mockWindowClose = vi.fn(() => Promise.resolve());
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    close: mockWindowClose,
+  }),
+}));
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn((eventName: string, handler: EventHandler) => {
@@ -154,14 +161,25 @@ describe("FloatingAgentApp", () => {
     editable.remove();
   });
 
-  it("卸载时完整清理 4 个订阅/桥接句柄", async () => {
+  it("监听 sys:menu-command：window.close 关闭当前独立悬浮窗", async () => {
+    render(<FloatingAgentApp />);
+    await waitFor(() => expect(listeners.has("sys:menu-command")).toBe(true));
+
+    const handler = listeners.get("sys:menu-command")!;
+    handler({ payload: { commandId: "window.close" } });
+    await waitFor(() => expect(mockWindowClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("卸载时完整清理全部订阅与桥接句柄", async () => {
     const { unmount } = render(<FloatingAgentApp />);
     await waitFor(() => {
       expect(unlistenFns.has("sys:menu-select-all")).toBe(true);
+      expect(unlistenFns.has("sys:menu-command")).toBe(true);
       expect(unlistenFns.has("sys:theme-preference")).toBe(true);
     });
 
     const unlistenSelectAll = unlistenFns.get("sys:menu-select-all")!;
+    const unlistenMenuCommand = unlistenFns.get("sys:menu-command")!;
     const unlistenTheme = unlistenFns.get("sys:theme-preference")!;
 
     unmount();
@@ -169,6 +187,7 @@ describe("FloatingAgentApp", () => {
     expect(mockStopFloatClient).toHaveBeenCalledTimes(1);
     expect(mockStopDragBridge).toHaveBeenCalledTimes(1);
     expect(unlistenSelectAll).toHaveBeenCalledTimes(1);
+    expect(unlistenMenuCommand).toHaveBeenCalledTimes(1);
     expect(unlistenTheme).toHaveBeenCalledTimes(1);
   });
 });

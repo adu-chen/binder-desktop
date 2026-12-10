@@ -27,6 +27,8 @@ import { SettingsModal } from "../components/settings/SettingsModal";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
 import { startUiAgentBridge, stopUiAgentBridge } from "../services/uiAgentBridge";
 import { registerUiCommandHandler, triggerUiSpotlight } from "../services/uiCommandRegistry";
+import { registerCommands, scheduleNativeMenuSync } from "../services/commandRegistry";
+import { saveAllOpenDocuments } from "../services/edService";
 import { onBinderEvent } from "../services/binderEvents";
 import { startUserInteractionLock, stopUserInteractionLock } from "../services/uiInteractionLock";
 import { registerWorkbenchSnapshotProvider } from "../services/uiSnapshot";
@@ -135,16 +137,139 @@ export function Workbench() {
   // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）与前端 UI 代理桥接（SYS-UI-BRIDGE）。
   const shellSnapshotRef = useRef({
     activePanel,
+    sideVisible,
     editorVisible,
     agentVisible,
     activeModal: settingsOpen ? "model_config" : null as string | null,
   });
   shellSnapshotRef.current = {
     activePanel,
+    sideVisible,
     editorVisible,
     agentVisible,
     activeModal: settingsOpen ? "model_config" : null,
   };
+
+  // SYS-IC-01：注册工作台级交互命令（零占位，全部绑定现有真实功能）。
+  useEffect(() => {
+    const unregisterWorkbenchCommands = registerCommands([
+      {
+        id: "app.settings",
+        label: "设置",
+        category: "file",
+        shortcut: "Mod+,",
+        scope: "workbench",
+        allowInInput: true,
+        nativeMenu: true,
+        run: () => {
+          setSettingsTab("models");
+          setSettingsOpen(true);
+        },
+      },
+      {
+        id: "doc.save",
+        label: "保存",
+        category: "file",
+        shortcut: "Mod+S",
+        scope: "workbench",
+        allowInInput: true,
+        nativeMenu: true,
+        disabled: () => tabsStore.getSnapshot().tabs.length === 0,
+        run: () => {
+          void saveAllOpenDocuments();
+        },
+      },
+      {
+        id: "doc.save_all",
+        label: "全部保存",
+        category: "file",
+        shortcut: "Mod+Shift+S",
+        scope: "workbench",
+        allowInInput: true,
+        nativeMenu: true,
+        disabled: () => tabsStore.getSnapshot().tabs.length === 0,
+        run: () => {
+          void saveAllOpenDocuments();
+        },
+      },
+      {
+        id: "tab.close",
+        label: "关闭标签页",
+        category: "file",
+        shortcut: "Mod+W",
+        scope: "workbench",
+        allowInInput: true,
+        nativeMenu: true,
+        disabled: () => tabsStore.getSnapshot().tabs.length === 0,
+        run: () => {
+          const snap = tabsStore.getSnapshot();
+          if (snap.activeTabId) {
+            tabsStore.close(snap.activeTabId);
+          }
+        },
+      },
+      {
+        id: "view.toggle_sidebar",
+        label: "显示/隐藏侧栏",
+        category: "view",
+        shortcut: "Mod+B",
+        scope: "workbench",
+        allowInInput: true,
+        nativeMenu: true,
+        checked: () => shellSnapshotRef.current.sideVisible,
+        run: () => {
+          setSideVisible((prev) => {
+            if (prev && !shellSnapshotRef.current.editorVisible && !shellSnapshotRef.current.agentVisible) {
+              return true;
+            }
+            return !prev;
+          });
+        },
+      },
+      {
+        id: "view.toggle_agent",
+        label: "显示/隐藏 Agent 面板",
+        category: "view",
+        shortcut: "Mod+\\",
+        scope: "workbench",
+        allowInInput: true,
+        nativeMenu: true,
+        checked: () => shellSnapshotRef.current.agentVisible,
+        run: () => {
+          setAgentVisible((prev) => {
+            if (prev && !shellSnapshotRef.current.sideVisible && !shellSnapshotRef.current.editorVisible) {
+              return true;
+            }
+            return !prev;
+          });
+        },
+      },
+    ]);
+    return () => {
+      unregisterWorkbenchCommands();
+      scheduleNativeMenuSync(() => [
+        { id: "app.settings", enabled: false },
+        { id: "doc.save", enabled: false },
+        { id: "doc.save_all", enabled: false },
+        { id: "tab.close", enabled: false },
+        { id: "view.toggle_sidebar", enabled: false, checked: false },
+        { id: "view.toggle_agent", enabled: false, checked: false },
+      ]);
+    };
+  }, []);
+
+  // 同步工作台原生菜单项的动态启停与勾选状态。
+  useEffect(() => {
+    const hasOpenTabs = tabs.length > 0;
+    scheduleNativeMenuSync(() => [
+      { id: "app.settings", enabled: true },
+      { id: "doc.save", enabled: hasOpenTabs },
+      { id: "doc.save_all", enabled: hasOpenTabs },
+      { id: "tab.close", enabled: hasOpenTabs },
+      { id: "view.toggle_sidebar", enabled: true, checked: sideVisible },
+      { id: "view.toggle_agent", enabled: true, checked: agentVisible },
+    ]);
+  }, [tabs.length, sideVisible, agentVisible, activeWorkspace?.workspaceId]);
   useEffect(() => {
     registerWorkbenchSnapshotProvider(() => shellSnapshotRef.current);
     registerUiCommandHandler("ui.panel.switch", (params) => {
