@@ -2851,10 +2851,12 @@ describe("SYS-E2E-PREP-01: e2eProbe", () => {
     btn.id = "e2e-bridge-btn";
     btn.textContent = "提交";
     const clicked = vi.fn();
+    const dblclicks = vi.fn();
     const keydowns: KeyboardEvent[] = [];
     const windowKeydowns: KeyboardEvent[] = [];
     const onWindowKeydown = (event: KeyboardEvent) => windowKeydowns.push(event);
     btn.addEventListener("click", clicked);
+    btn.addEventListener("dblclick", dblclicks);
     input.addEventListener("keydown", (event) => keydowns.push(event));
     window.addEventListener("keydown", onWindowKeydown);
     const checkbox = document.createElement("input");
@@ -2897,6 +2899,27 @@ describe("SYS-E2E-PREP-01: e2eProbe", () => {
       await commandHandler!({
         payload: { id: "e2e-10", op: "setChecked", args: { selector: "#e2e-bridge-checkbox", checked: true } },
       });
+      await commandHandler!({
+        payload: { id: "e2e-11", op: "dblclick", args: { selector: "#e2e-bridge-btn" } },
+      });
+      input.focus();
+      input.setSelectionRange(0, 2);
+      await commandHandler!({ payload: { id: "e2e-12", op: "selection" } });
+      await commandHandler!({
+        payload: { id: "e2e-13", op: "key", args: { selector: "#e2e-bridge-input", key: "F2" } },
+      });
+      await commandHandler!({
+        payload: { id: "e2e-14", op: "key", args: { selector: "#e2e-bridge-input", key: "ArrowDown" } },
+      });
+      const originalElementFromPoint = document.elementFromPoint;
+      document.elementFromPoint = () => btn;
+      try {
+        await commandHandler!({
+          payload: { id: "e2e-15", op: "clickAt", args: { x: 12, y: 34 } },
+        });
+      } finally {
+        document.elementFromPoint = originalElementFromPoint;
+      }
 
       const responses = invoked
         .filter((c) => c.cmd === "e2e_bridge_response")
@@ -2907,8 +2930,14 @@ describe("SYS-E2E-PREP-01: e2eProbe", () => {
       expect((globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: string[] }).__BINDER_E2E_DIALOG_QUEUE__).toEqual(["/tmp/ws-1"]);
       expect(responses.find((r) => r.id === "e2e-3")).toMatchObject({ ok: true, result: { typed: true, value: "hello" } });
       expect(responses.find((r) => r.id === "e2e-4")).toMatchObject({ ok: true, result: { clicked: true, text: "提交" } });
-      expect(clicked).toHaveBeenCalledTimes(1);
+      expect(clicked).toHaveBeenCalledTimes(2);
       expect(responses.find((r) => r.id === "e2e-5")).toMatchObject({ ok: true, result: { count: 1 } });
+      expect((responses.find((r) => r.id === "e2e-5")?.result as {
+        elements: Array<{ rect: Record<string, number>; styles: Record<string, string> }>;
+      }).elements[0]).toMatchObject({
+        rect: expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }),
+        styles: expect.objectContaining({ display: expect.any(String), color: expect.any(String) }),
+      });
       expect(responses.find((r) => r.id === "e2e-6")).toMatchObject({ ok: false, error: { code: "E2E_UNSUPPORTED_OP" } });
       expect(responses.find((r) => r.id === "e2e-7")).toMatchObject({
         ok: true,
@@ -2918,8 +2947,10 @@ describe("SYS-E2E-PREP-01: e2eProbe", () => {
         ok: true,
         result: { dispatched: true, key: "s", code: "KeyS" },
       });
-      expect(keydowns).toHaveLength(1);
+      expect(keydowns).toHaveLength(3);
       expect(keydowns[0]).toMatchObject({ key: "s", metaKey: true, ctrlKey: false });
+      expect(keydowns[1]).toMatchObject({ key: "F2" });
+      expect(keydowns[2]).toMatchObject({ key: "ArrowDown" });
       expect(responses.find((r) => r.id === "e2e-9")).toMatchObject({
         ok: true,
         result: { dispatched: true, key: "Escape", target: "window" },
@@ -2930,6 +2961,29 @@ describe("SYS-E2E-PREP-01: e2eProbe", () => {
         result: { checked: true },
       });
       expect(checkbox.checked).toBe(true);
+      expect(responses.find((r) => r.id === "e2e-11")).toMatchObject({
+        ok: true,
+        result: { doubleClicked: true, text: "提交" },
+      });
+      expect(dblclicks).toHaveBeenCalledTimes(1);
+      expect(responses.find((r) => r.id === "e2e-12")).toMatchObject({
+        ok: true,
+        result: { kind: "input", value: "world", start: 0, end: 2, collapsed: false },
+      });
+      expect(responses.find((r) => r.id === "e2e-13")).toMatchObject({
+        ok: true,
+        result: { dispatched: true, key: "F2", code: "F2" },
+      });
+      expect(responses.find((r) => r.id === "e2e-14")).toMatchObject({
+        ok: true,
+        result: { dispatched: true, key: "ArrowDown", code: "ArrowDown" },
+      });
+      expect(responses.find((r) => r.id === "e2e-15")).toMatchObject({
+        ok: true,
+        result: { clickedAt: { x: 12, y: 34 }, tag: "button" },
+      });
+      expect(clicked).toHaveBeenCalledTimes(2);
+      expect(keydowns.map((event) => event.key)).toEqual(expect.arrayContaining(["s", "F2", "ArrowDown"]));
     } finally {
       delete (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: string[] }).__BINDER_E2E_DIALOG_QUEUE__;
       window.removeEventListener("keydown", onWindowKeydown);

@@ -95,3 +95,102 @@ CSP 记录：
 
 **后续责任（已完成）**：ED 已实施修复（ED-CSP-EVAL-01）并跑 ED 相关测试；E2E 组已重跑
 `check_format_csp.mjs` 并补齐 `specs/formats-open.e2e.mjs` 与 runner/CI；AG 侧无代码改动。
+
+---
+
+## FINDING-VIS-XLSX-01 — XLSX 单元格编辑态黑底黑字（对比度 1.37:1）
+
+- **日期**：2026-12-10
+- **严重度**：P0（编辑态内容不可读）
+- **状态**：OPEN，待 ED/XLSX 负责人
+- **发现来源**：`tests/e2e/investigations/xlsx-cell-edit-contrast.mjs`
+
+### 复现
+
+```bash
+BINDER_E2E_APP_BIN=/tmp/binder-e2e-stable/Binder.app \
+  node tests/e2e/investigations/xlsx-cell-edit-contrast.mjs
+```
+
+### 证据
+
+真实链路：打开 `standard.xlsx` → 创建 `.draft.xlsx` → 名称框 B5 → F2。
+
+```json
+{
+  "tag": "textarea",
+  "ariaLabel": "编辑单元格 B5",
+  "text": "16",
+  "color": "rgb(0, 0, 0)",
+  "backgroundColor": "rgb(35, 38, 33)",
+  "contrast": 1.37,
+  "rect": { "x": 511, "y": 215, "width": 83, "height": 24 }
+}
+```
+
+截图：`tests/e2e/artifacts/investigations/xlsx-b5-edit.png`。
+
+### Oracle
+
+编辑态文字/背景对比度必须 ≥4.5:1；当前 1.37:1，FAIL。不能以“选中框可见”代替内容可读。
+
+---
+
+## FINDING-VIS-PPTX-01 — PPTX 图形文本编辑层重置为深色底，未继承源椭圆样式
+
+- **日期**：2026-12-10
+- **严重度**：P0（编辑态视觉/样式错误）
+- **状态**：OPEN，待 ED/PPTX 负责人
+- **发现来源**：`tests/e2e/investigations/pptx-inline-edit-geometry.mjs`
+
+### 复现
+
+```bash
+BINDER_E2E_APP_BIN=/tmp/binder-e2e-stable/Binder.app \
+  node tests/e2e/investigations/pptx-inline-edit-geometry.mjs
+```
+
+### 证据
+
+真实链路：打开 `standard.pptx` → 创建 `.draft.pptx` → 第 2 页 → 选中椭圆（`pptx-obj-4`）→ 双击。
+
+```json
+{
+  "sourceBbox": { "left": 959.14, "top": 305.53, "width": 302.56, "height": 216.13 },
+  "editorBbox": { "left": 960.14, "top": 306.53, "width": 300.56, "height": 214.13 },
+  "bboxDeltaMax": 2,
+  "editorText": "Ellipse Shape",
+  "editorBackgroundColor": "rgb(15, 23, 42)",
+  "thumbnailFill": "orange ellipse"
+}
+```
+
+几何位置正确（≤2px），但编辑层背景为深蓝黑 `rgb(15,23,42)`，未继承源椭圆的橙色填充；
+截图 `tests/e2e/artifacts/investigations/pptx-ellipse-editor.png`。
+
+### Oracle
+
+编辑层必须继承源图形的 fill/font/颜色/对齐；不能出现“原图形橙色 → 编辑层深色重置”。
+“几何 bbox 正确”不等于“样式正确”，两者必须同时通过。
+
+---
+
+## FINDING-VIS-HTML-01 — HTML 沙箱画布无法从 E2E 顶层观察光标/选区
+
+- **日期**：2026-12-10
+- **严重度**：P0（当前验证盲区）
+- **状态**：OPEN（验证能力缺口，非产品结论）
+- **发现来源**：`frameInfo/frameSelection` 在 `.ed-html-stage-iframe` 上返回
+  `E2E_FRAME_UNAVAILABLE`。
+
+### 事实
+
+- `HtmlCanvasEditor` 的 `.ed-html-stage-iframe` 使用 `sandbox="allow-scripts"`，**无 allow-same-origin**；
+- 顶层 E2E probe 无法访问 `contentDocument`，因此不能读取 iframe 内 selection/caret；
+- 现有 HTML 用例只断言 iframe 挂载/冲突，不证明“光标逐行/容器编辑”问题。
+
+### 需要的验证能力
+
+必须在 `VITE_E2E_HARNESS=1` 下提供**in-frame test-only probe**：通过 `postMessage` 查询
+selection/caret、插入文本、读取 DOM 快照；产品运行态不得启用。完成前 HTML 光标问题只能标记
+`UNVERIFIED`，不能写 PASS。

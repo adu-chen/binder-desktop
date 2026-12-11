@@ -43,7 +43,7 @@
  * Importing this module installs no process-level signal handlers.
  */
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -53,7 +53,9 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
+const execFileAsync = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = path.resolve(HERE, "..", "..", "..");
 const HOST = "127.0.0.1";
@@ -946,6 +948,122 @@ export class AppHarness {
       throw new TypeError("query(selector): selector must be a non-empty string");
     }
     return this.cmd("query", { selector });
+  }
+
+  dblclick(selector, options = {}) {
+    if (typeof selector !== "string" || !selector) {
+      throw new TypeError("dblclick(selector): selector must be a non-empty string");
+    }
+    return this.cmd("dblclick", {
+      selector,
+      ...(options.index === undefined ? {} : { index: options.index }),
+      ...(options.includeHidden === undefined ? {} : { includeHidden: options.includeHidden }),
+    });
+  }
+
+  clickAt(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new TypeError("clickAt(x, y): coordinates must be finite numbers");
+    }
+    return this.cmd("clickAt", { x, y });
+  }
+
+  selection() {
+    return this.cmd("selection");
+  }
+
+  windowInfo() {
+    return this.cmd("windowInfo");
+  }
+
+  frameInfo(options = {}) {
+    return this.cmd("frameInfo", {
+      ...(options.frameSelector ? { frameSelector: options.frameSelector } : {}),
+    });
+  }
+
+  frameSelection(options = {}) {
+    return this.cmd("frameSelection", {
+      ...(options.frameSelector ? { frameSelector: options.frameSelector } : {}),
+    });
+  }
+
+  frameClickAt(x, y, options = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new TypeError("frameClickAt(x, y): coordinates must be finite numbers");
+    }
+    return this.cmd("frameClickAt", {
+      x,
+      y,
+      ...(options.frameSelector ? { frameSelector: options.frameSelector } : {}),
+    });
+  }
+
+  frameInsertText(text, options = {}) {
+    if (typeof text !== "string" || !text) {
+      throw new TypeError("frameInsertText(text): text must be a non-empty string");
+    }
+    return this.cmd("frameInsertText", {
+      text,
+      ...(options.frameSelector ? { frameSelector: options.frameSelector } : {}),
+      ...(options.selector ? { selector: options.selector } : {}),
+    });
+  }
+
+  frameCommand(command, options = {}) {
+    if (typeof command !== "string" || !command) {
+      throw new TypeError("frameCommand(command): command must be a non-empty string");
+    }
+    return this.cmd("frameCommand", {
+      command,
+      ...(options.value === undefined ? {} : { value: options.value }),
+      ...(options.frameSelector ? { frameSelector: options.frameSelector } : {}),
+    });
+  }
+
+  frameKey(key, options = {}) {
+    if (typeof key !== "string" || !key) {
+      throw new TypeError("frameKey(key): key must be a non-empty string");
+    }
+    return this.cmd("frameKey", {
+      key,
+      ...(options.frameSelector ? { frameSelector: options.frameSelector } : {}),
+      ...(options.selector ? { selector: options.selector } : {}),
+      ...(options.modifiers ? { modifiers: options.modifiers } : {}),
+      ...(options.global === undefined ? {} : { global: options.global }),
+    });
+  }
+
+  async screenshot(filePath) {
+    if (typeof filePath !== "string" || !filePath) {
+      throw new TypeError("screenshot(filePath): filePath must be a non-empty string");
+    }
+    const info = await this.windowInfo();
+    let windowId = null;
+    try {
+      const swift = [
+        "import CoreGraphics",
+        "let list=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as! [[String:Any]]",
+        "for w in list { if let owner=w[kCGWindowOwnerName as String] as? String, owner.lowercased() == \"binder\", let number=w[kCGWindowNumber as String] as? Int { print(number); break } }",
+      ].join("; ");
+      const { stdout } = await execFileAsync("swift", ["-e", swift], { timeout: 20_000 });
+      const parsed = Number.parseInt(String(stdout).trim().split(/\s+/)[0] ?? "", 10);
+      if (Number.isFinite(parsed) && parsed > 0) windowId = parsed;
+    } catch {
+      // Fall through to full-screen activation below.
+    }
+    if (windowId) {
+      await execFileAsync("screencapture", ["-x", "-l", String(windowId), filePath], { timeout: 15_000 });
+      return { path: filePath, window: info, windowId, clipped: true, activated: false };
+    }
+    await execFileAsync(
+      "osascript",
+      ["-e", 'tell application id "com.binder.app" to activate'],
+      { timeout: 5_000 },
+    ).catch(() => {});
+    await sleep(250);
+    await execFileAsync("screencapture", ["-x", filePath], { timeout: 15_000 });
+    return { path: filePath, window: info, clipped: false, activated: true };
   }
 
   async _terminateProcess() {

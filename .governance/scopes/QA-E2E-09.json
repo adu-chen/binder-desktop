@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-09",
+  "scope_id": "QA-E2E-09",
+  "task_id": "QA-E2E-09",
+  "task_type": "CODE_CHANGE_MINOR",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类要求把完整验证铺开并由 AI 决定确认点；E2E 组新增测试治理/验证能力，不修改业务逻辑。",
+  "scope_reason": "E2E-09 验证能力升级：补 query rect/styles、dblclick、clickAt、selection、key 扩展与截图证据，支撑 XLSX/PPTX/HTML 的视觉/交互/数据 oracle；仅 test-only e2eProbe 与单测。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-09.json",
+    "tests/e2e/**",
+    "src/services/e2eProbe.ts",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "验证矩阵见 tests/e2e/VALIDATION_MATRIX.md；XLSX/PPTX/HTML P0 诊断在 W1 落地。",
+    "生产构建不含 e2eProbe；正式 Release 不受影响。"
+  ]
+}

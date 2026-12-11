@@ -133,7 +133,123 @@ function eventCodeForKey(key: string): string {
   if (key === "Escape") return "Escape";
   if (key === "Tab") return "Tab";
   if (key === "Backspace") return "Backspace";
+  if (key === "Delete") return "Delete";
+  if (key === " ") return "Space";
+  if (key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight") {
+    return key;
+  }
+  if (key === "Home" || key === "End" || key === "PageUp" || key === "PageDown") return key;
+  if (/^F(?:[1-9]|1[0-2])$/.test(key)) return key;
   return "";
+}
+
+function elementRect(el: Element): Record<string, number> {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: rect.x,
+    y: rect.y,
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+function elementStyles(el: Element): Record<string, string> {
+  const view = el.ownerDocument?.defaultView;
+  if (!view || typeof view.getComputedStyle !== "function") return {};
+  const style = view.getComputedStyle(el);
+  return {
+    color: style.color,
+    backgroundColor: style.backgroundColor,
+    backgroundImage: style.backgroundImage,
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    lineHeight: style.lineHeight,
+    textAlign: style.textAlign,
+    opacity: style.opacity,
+    display: style.display,
+    visibility: style.visibility,
+    borderTopColor: style.borderTopColor,
+    borderTopWidth: style.borderTopWidth,
+    borderTopStyle: style.borderTopStyle,
+    fill: style.fill,
+    stroke: style.stroke,
+  };
+}
+
+function selectionSnapshot(doc: Document): Record<string, unknown> {
+  const active = doc.activeElement as HTMLInputElement | HTMLTextAreaElement | HTMLElement | null;
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    const rect = active.getBoundingClientRect();
+    return {
+      kind: "input",
+      value: active.value,
+      start: active.selectionStart,
+      end: active.selectionEnd,
+      collapsed: active.selectionStart === active.selectionEnd,
+      rect: elementRect(active),
+      clientRects: [{ ...rect.toJSON?.() ?? elementRect(active) }],
+    };
+  }
+  const selection = doc.getSelection?.() ?? null;
+  if (!selection || selection.rangeCount === 0) {
+    return { kind: "none", collapsed: true, rect: null, clientRects: [] };
+  }
+  const range = selection.getRangeAt(0);
+  const rect = range.getBoundingClientRect();
+  const rects = Array.from(range.getClientRects()).map((item) => ({
+    x: item.x,
+    y: item.y,
+    left: item.left,
+    top: item.top,
+    right: item.right,
+    bottom: item.bottom,
+    width: item.width,
+    height: item.height,
+  }));
+  return {
+    kind: "range",
+    text: selection.toString(),
+    anchorOffset: selection.anchorOffset,
+    focusOffset: selection.focusOffset,
+    rangeCount: selection.rangeCount,
+    collapsed: selection.isCollapsed,
+    anchorNode: selection.anchorNode?.nodeName ?? null,
+    rect: {
+      x: rect.x,
+      y: rect.y,
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+    },
+    clientRects: rects,
+  };
+}
+
+function resolveFrame(doc: Document, args: Record<string, unknown>): HTMLIFrameElement {
+  const selector = typeof args.frameSelector === "string" && args.frameSelector
+    ? args.frameSelector
+    : ".ed-html-stage-iframe";
+  const frame = firstVisibleMatch(doc, selector);
+  if (!(frame instanceof HTMLIFrameElement)) {
+    throw Object.assign(new Error(`iframe not found: ${selector}`), {
+      code: "E2E_FRAME_NOT_FOUND",
+    });
+  }
+  if (!frame.contentDocument) {
+    throw Object.assign(new Error(`iframe is cross-origin or unavailable: ${selector}`), {
+      code: "E2E_FRAME_UNAVAILABLE",
+    });
+  }
+  return frame;
 }
 
 function commandValue(target: Element): string {
@@ -206,7 +322,267 @@ async function executeE2eCommand(
           ariaChecked: el.getAttribute("aria-checked"),
           testId: el.getAttribute("data-testid") ?? el.getAttribute("data-ui-target") ?? null,
           className: typeof el.className === "string" ? el.className : "",
+          rect: elementRect(el),
+          styles: elementStyles(el),
         })),
+      };
+    }
+
+    case "dblclick": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const selector = typeof args.selector === "string" ? args.selector : "";
+      const index = typeof args.index === "number" && args.index >= 0 ? Math.floor(args.index) : 0;
+      if (!selector) {
+        throw Object.assign(new Error("dblclick requires args.selector"), { code: "E2E_INVALID_ARGS" });
+      }
+      const allNodes = Array.from(doc.querySelectorAll(selector));
+      const visibleNodes = allNodes.filter((node) => isElementVisible(node));
+      const nodes = args.includeHidden === true || visibleNodes.length === 0 ? allNodes : visibleNodes;
+      const target = nodes[index] as HTMLElement | undefined;
+      if (!target) {
+        throw Object.assign(new Error(`selector not found: ${selector} [${index}]`), {
+          code: "E2E_SELECTOR_NOT_FOUND",
+        });
+      }
+      focusCommandTarget(target);
+      const init: MouseEventInit = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        detail: 2,
+      };
+      target.dispatchEvent(new MouseEvent("dblclick", init));
+      return {
+        doubleClicked: true,
+        tag: target.tagName.toLowerCase(),
+        text: (target.textContent ?? "").trim().slice(0, 200),
+      };
+    }
+
+    case "clickAt": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const x = typeof args.x === "number" ? args.x : Number.NaN;
+      const y = typeof args.y === "number" ? args.y : Number.NaN;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw Object.assign(new Error("clickAt requires numeric args.x/args.y"), {
+          code: "E2E_INVALID_ARGS",
+        });
+      }
+      const view = doc.defaultView;
+      const target = doc.elementFromPoint?.(x, y) as HTMLElement | null;
+      if (!target) {
+        throw Object.assign(new Error(`no element at (${x}, ${y})`), {
+          code: "E2E_TARGET_NOT_FOUND",
+        });
+      }
+      target.focus?.();
+      const init: MouseEventInit = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: 1,
+      };
+      const pointerCtor = view?.PointerEvent;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        const event = pointerCtor && type.startsWith("pointer")
+          ? new pointerCtor(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true })
+          : new MouseEvent(type, init);
+        target.dispatchEvent(event);
+      }
+      return {
+        clickedAt: { x, y },
+        tag: target.tagName.toLowerCase(),
+        text: (target.textContent ?? "").trim().slice(0, 200),
+      };
+    }
+
+    case "selection": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      return selectionSnapshot(doc);
+    }
+
+    case "frameInfo": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const frame = resolveFrame(doc, args);
+      return {
+        selector: typeof args.frameSelector === "string" ? args.frameSelector : ".ed-html-stage-iframe",
+        rect: elementRect(frame),
+        url: frame.src,
+        title: frame.contentDocument?.title ?? "",
+        readyState: frame.contentDocument?.readyState ?? "unavailable",
+        bodyText: (frame.contentDocument?.body?.innerText ?? "").slice(0, 500),
+        editableElements: frame.contentDocument
+          ? Array.from(frame.contentDocument.querySelectorAll('[contenteditable="true"], input, textarea'))
+            .slice(0, 10)
+            .map((el) => ({
+              tag: el.tagName.toLowerCase(),
+              className: typeof el.className === "string" ? el.className : "",
+              text: (el.textContent ?? "").slice(0, 120),
+            }))
+          : [],
+      };
+    }
+
+    case "frameSelection": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      return selectionSnapshot(resolveFrame(doc, args).contentDocument!);
+    }
+
+    case "frameClickAt": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const frame = resolveFrame(doc, args);
+      const frameDoc = frame.contentDocument!;
+      const x = typeof args.x === "number" ? args.x : Number.NaN;
+      const y = typeof args.y === "number" ? args.y : Number.NaN;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw Object.assign(new Error("frameClickAt requires numeric args.x/args.y"), {
+          code: "E2E_INVALID_ARGS",
+        });
+      }
+      const target = frameDoc.elementFromPoint?.(x, y) as HTMLElement | null;
+      if (!target) {
+        throw Object.assign(new Error(`no element in frame at (${x}, ${y})`), {
+          code: "E2E_TARGET_NOT_FOUND",
+        });
+      }
+      target.focus?.();
+      const init: MouseEventInit = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: 1,
+      };
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        target.dispatchEvent(new MouseEvent(type, init));
+      }
+      return {
+        clickedAt: { x, y },
+        tag: target.tagName.toLowerCase(),
+        text: (target.textContent ?? "").trim().slice(0, 200),
+      };
+    }
+
+    case "frameInsertText": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const frame = resolveFrame(doc, args);
+      const frameDoc = frame.contentDocument!;
+      const text = typeof args.text === "string" ? args.text : "";
+      if (!text) {
+        throw Object.assign(new Error("frameInsertText requires non-empty args.text"), {
+          code: "E2E_INVALID_ARGS",
+        });
+      }
+      const target = ((typeof args.selector === "string" && args.selector
+        ? frameDoc.querySelector(args.selector)
+        : frameDoc.activeElement) ?? frameDoc.body) as HTMLElement | null;
+      target?.focus?.();
+      const inserted = frameDoc.execCommand?.("insertText", false, text) ?? false;
+      target?.dispatchEvent(new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertText",
+        data: text,
+      }));
+      return { inserted, text, selection: selectionSnapshot(frameDoc) };
+    }
+
+    case "frameCommand": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const frame = resolveFrame(doc, args);
+      const frameDoc = frame.contentDocument!;
+      const command = typeof args.command === "string" ? args.command : "";
+      if (!command) {
+        throw Object.assign(new Error("frameCommand requires args.command"), {
+          code: "E2E_INVALID_ARGS",
+        });
+      }
+      const value = typeof args.value === "string" ? args.value : "";
+      const executed = frameDoc.execCommand?.(command, false, value) ?? false;
+      frameDoc.body?.dispatchEvent(new InputEvent("input", {
+        bubbles: true,
+        inputType: command === "insertParagraph" ? "insertParagraph" : "insertText",
+        data: command === "insertParagraph" ? "\n" : value,
+      }));
+      return { command, executed, selection: selectionSnapshot(frameDoc) };
+    }
+
+    case "frameKey": {
+      if (!doc) {
+        throw Object.assign(new Error("document unavailable"), { code: "E2E_NO_DOCUMENT" });
+      }
+      const frame = resolveFrame(doc, args);
+      const frameDoc = frame.contentDocument!;
+      const key = typeof args.key === "string" ? args.key : "";
+      if (!key) {
+        throw Object.assign(new Error("frameKey requires non-empty args.key"), {
+          code: "E2E_INVALID_ARGS",
+        });
+      }
+      const selector = typeof args.selector === "string" ? args.selector : "";
+      const target = ((selector ? frameDoc.querySelector(selector) : frameDoc.activeElement)
+        ?? frameDoc.body) as HTMLElement | null;
+      target?.focus?.();
+      const modifiers = commandModifiers(args);
+      const init: KeyboardEventInit = {
+        key,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        metaKey: modifiers.has("meta"),
+        ctrlKey: modifiers.has("ctrl") || modifiers.has("control"),
+        altKey: modifiers.has("alt") || modifiers.has("option"),
+        shiftKey: modifiers.has("shift"),
+      };
+      const code = typeof args.code === "string" && args.code ? args.code : eventCodeForKey(key);
+      if (code) init.code = code;
+      const dispatchTarget = args.global === true ? (frameDoc.defaultView ?? frameDoc) : target;
+      const down = new KeyboardEvent("keydown", init);
+      const notPrevented = dispatchTarget!.dispatchEvent(down);
+      dispatchTarget!.dispatchEvent(new KeyboardEvent("keyup", init));
+      return {
+        dispatched: true,
+        defaultPrevented: !notPrevented,
+        key,
+        code: code || null,
+        target: args.global === true ? "frame-window" : target?.tagName.toLowerCase() ?? "body",
+      };
+    }
+
+    case "windowInfo": {
+      const view = doc?.defaultView;
+      if (!view) {
+        throw Object.assign(new Error("window unavailable"), { code: "E2E_NO_WINDOW" });
+      }
+      return {
+        screenX: view.screenX,
+        screenY: view.screenY,
+        outerWidth: view.outerWidth,
+        outerHeight: view.outerHeight,
+        innerWidth: view.innerWidth,
+        innerHeight: view.innerHeight,
+        devicePixelRatio: view.devicePixelRatio,
+        title: doc?.title ?? "",
       };
     }
 

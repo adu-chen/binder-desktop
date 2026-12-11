@@ -11,7 +11,9 @@ tests/e2e/
 ├── README.md                     # 本文件：运行说明与契约
 ├── ROADMAP.md                    # E2E 路线图、任务拆分与并行组派发清单
 ├── run_e2e.mjs                   # 顺序执行 specs、超时/聚合/JSON artifact
-├── FINDINGS.md                   # E2E 发现记录（含未修复 CSP 问题）
+├── FINDINGS.md                   # E2E 发现记录（CSP、XLSX/PPTX 视觉、HTML 验证盲区）
+├── investigations/               # 已知会失败的业务链诊断（不进入 runner/CI）
+├── VALIDATION_MATRIX.md          # 完整验证矩阵（格式/能力/状态/视觉/数据/时序）
 ├── tools/
 │   └── check_format_csp.mjs      # 多格式打开 CSP 诊断（不进入 runner/CI）
 ├── .gitignore                    # 忽略 artifacts/

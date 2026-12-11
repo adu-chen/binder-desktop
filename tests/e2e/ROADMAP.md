@@ -20,9 +20,10 @@
 | 多格式打开冒烟（9 类） | DONE | `specs/formats-open.e2e.mjs`：9 host + 三空；CSP eval 由 ED-CSP-EVAL-01 修复 |
 | 工作区切换（A/B） | DONE | `specs/ws-switch-workspaces.e2e.mjs`：菜单切换 + dialog 队列 + 文件树投影 |
 | Shell 命令面板 / 快捷键 | DONE | `specs/shell-palette-shortcuts.e2e.mjs`：⌘⇧P 执行设置、Esc 关闭、⌘/ 快捷键速查 |
-| 测试治理注册 | DONE | QA-E2E-05/CORE-01：5 条 spec 登记为 integration/CORE，预算 2→7；`test:inventory`/`test:plan` 可见 |
+| 测试治理注册 | DONE | QA-E2E-05..08/CORE-01：8 条 spec 登记为 integration/CORE，预算 2→10 |
 | 统一 runner | DONE | `run_e2e.mjs`：顺序/超时/repeat/JSON artifact |
 | CI nightly/手动 | DONE（待首次运行确认） | `.github/workflows/e2e-macos.yml`：构建 E2E app + runner + artifact；PR 硬门待稳定后再开 |
+| 完整验证矩阵（E2E-09） | IN_PROGRESS | `VALIDATION_MATRIX.md`：54 格式/29 能力/状态/视觉/数据/时序；已复现 XLSX 对比度 1.37、PPTX 编辑层样式重置；HTML iframe 验证盲区 |
 | macOS 原生菜单/IME/窗口 | DEFERRED | 当前环境 `AXIsProcessTrusted=false`；属人工/辅助功能验证，不阻塞 WebView 主链路 |
 
 ## 1. 双通道架构（不套用 Web Playwright）
@@ -88,7 +89,13 @@
 - ED-CSP-EVAL-01 修复了关闭态函数图像预览提前执行与 `new Function`；未放宽生产 CSP。
 - `tools/check_format_csp.mjs` 保留为快速诊断，当前 9 类 failures=0。
 
-### E2E-07 工作区切换（DONE，2026-12-10）
+### E2E-09 完整验证矩阵（IN_PROGRESS，2026-12-10）
+
+- 新增 `VALIDATION_MATRIX.md`：54 格式 × 29 能力变体 × 状态/输入/环境/时序，分 B0–B11 块；
+- 明确当前 8 条 spec 仅为 smoke；W1 先补 XLSX 单元格、PPTX 图形文本、HTML 光标三条 P0 业务链；
+- 需先补 oracle 能力（rect/styles/caret/dblclick/screenshot/OOXML 解析），否则不得写 PASS。
+
+## E2E-07 工作区切换（DONE，2026-12-10）
 
 - `specs/ws-switch-workspaces.e2e.mjs`：A/B 两个真实 workspace 通过“打开其他文件夹…”与 recent
   菜单双向切换，断言文件树投影、dialog 队列消费、probe 三空与临时目录清理。
