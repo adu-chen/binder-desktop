@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-08",
+  "scope_id": "QA-E2E-08",
+  "task_id": "QA-E2E-08",
+  "task_type": "TEST_ONLY",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类指令“继续下一步”；E2E 组新增 Shell 命令面板/快捷键速查回归，仅 tests/e2e。",
+  "scope_reason": "E2E-08：通过真实全局快捷键驱动命令面板过滤/执行设置、Esc 关闭与快捷键速查弹窗；验证 Shell 表面与 probe 三空。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-08.json",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "命令面板执行设置固定落在默认 models 页；账户页需另走设置导航（E2E-04 已覆盖遥测页）。",
+    "test:governance 当前被并行 ED 修复引入的 ED 用例计数基线 685→686 阻断；governance:audit 仍有并行未提交文件，均非本 spec。"
+  ]
+}

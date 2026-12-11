@@ -1,0 +1,103 @@
+# E2E-02 / E2E-05（第一阶段）：macOS 真机 E2E 准入。
+#
+# 触发策略（推荐方案）：
+#   - workflow_dispatch：手动跑全量或 --only 子集，用于调试/发布前抽查；
+#   - schedule：每天一次 nightly，先观察稳定性；
+#   - 暂不设 pull_request 硬门，连续稳定 2 周后再接入 PR 必过。
+#
+# 构建：macOS runner 上用附录 B 规避命令构建 E2E 版 .app
+#       （--features e2e-harness + VITE_E2E_HARNESS=1），再由
+#       tests/e2e/run_e2e.mjs 顺序执行 specs。
+# 证据：JSON/应用日志/失败截图上传为 artifact。
+name: E2E macOS
+
+"on":
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: "可选：只跑文件名包含该子串的 spec（例如 cold / auth / smoke）"
+        required: false
+        default: ""
+  schedule:
+    # 每天 16:00 UTC（00:00 Asia/Shanghai）跑一次 nightly。
+    - cron: "0 16 * * *"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  CI: "true"
+
+jobs:
+  e2e-macos:
+    name: E2E · macOS app / gateway / specs
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: e2e-macos
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build E2E app
+        env:
+          VITE_E2E_HARNESS: "1"
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: none
+          CARGO_INCREMENTAL: "0"
+        run: npx tauri build --bundles app --no-sign --ci --features e2e-harness
+
+      - name: Verify E2E bridge marker
+        run: |
+          APP_BIN="src-tauri/target/release/bundle/macos/Binder.app/Contents/MacOS/binder"
+          test -x "$APP_BIN"
+          strings "$APP_BIN" | grep -q "BINDER_E2E_CONTROL_PORT"
+
+      - name: Run E2E specs
+        env:
+          BINDER_E2E_APP_BIN: ${{ github.workspace }}/src-tauri/target/release/bundle/macos/Binder.app
+          E2E_ONLY: ${{ github.event.inputs.specs }}
+        run: |
+          mkdir -p tests/e2e/artifacts
+          args=()
+          if [ -n "$E2E_ONLY" ]; then
+            args+=("--only=$E2E_ONLY")
+          fi
+          npm run test:e2e -- "${args[@]}" --json=tests/e2e/artifacts/ci.json
+
+      - name: Capture failure screenshot
+        if: failure()
+        run: |
+          mkdir -p tests/e2e/artifacts
+          screencapture -x tests/e2e/artifacts/failure-screen.png || true
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tests/e2e/artifacts/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-06",
+  "scope_id": "QA-E2E-06",
+  "task_id": "QA-E2E-06",
+  "task_type": "TEST_ONLY",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类指令“继续下一步”；E2E 组在扩展多格式覆盖前先做 CSP 诊断，不修改业务代码。",
+  "scope_reason": "新增多格式打开 CSP/错误诊断工具与发现记录；诊断工具不进入 runner/CI，仅用于向 AG/SYS 提供可复现证据。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-06.json",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "FINDING-CSP-EVAL-01 已由 ED-CSP-EVAL-01 修复；formats-open.e2e.mjs 已纳入 runner/CI，9 类格式三空通过。",
+    "check_format_csp.mjs 保留为快速诊断工具，不作为回归门（正式门由 formats-open.e2e.mjs 承担）。"
+  ]
+}

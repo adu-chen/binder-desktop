@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-04",
+  "scope_id": "QA-E2E-04",
+  "task_id": "QA-E2E-04",
+  "task_type": "CODE_CHANGE_MINOR",
+  "owner_module": "ACCT",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类明确授权：在 E2E-04 被 ACCT-01 阻塞时，允许 E2E 组只改 test-only 编译边界的 src-tauri/src/acct/endpoint.rs（e2e-harness feature 下允许本地 HTTP），生产 Release 不变。",
+  "scope_reason": "E2E-04 切片 C：在 e2e-harness 编译特性下把本地 dev gateway 视为测试 fixture，跑登录→402/401→Agent 最小消息与 Strict Opt-in 遥测；不改生产 HTTPS/回环校验。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-04.json",
+    "src-tauri/src/acct/endpoint.rs",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本地 dev-gateway 无真实 provider key；Agent 最小消息只验证请求/用户消息与 402 门禁错误呈现，不验证真实模型流式内容。",
+    "e2e-harness 构建自动走 dev 会话；401 在网关边界用撤销 token 断言，未强行制造 app 内 401（dev 模式会自动重登）。",
+    "正式 Release（无 e2e-harness feature）仍强制 HTTPS 且拒绝 localhost/回环，需由 audit_release_artifacts/单测继续守护。",
+    "E2E 构建会覆盖 dist/ 为带探针版本；发布/审计前需重新执行不带 VITE_E2E_HARNESS 的 npm run build。"
+  ]
+}

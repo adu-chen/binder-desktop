@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-05",
+  "scope_id": "QA-E2E-05",
+  "task_id": "QA-E2E-05",
+  "task_type": "GOVERNANCE_CHANGE",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类明确授权 E2E 组执行 CORE-01：把 tests/e2e 的 5 条 .e2e.mjs 登记进测试治理注册表、增加 npm run test:e2e，并同步选择器测试与 E2E workflow。",
+  "scope_reason": "E2E-05：让 test:inventory/test:plan 能发现并路由 tests/e2e specs；CORE 测试文件预算 2→7；CI 使用 npm run test:e2e。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-05.json",
+    ".governance/test-governance.json",
+    "scripts/test_governance.mjs",
+    "scripts/test_governance.test.mjs",
+    "package.json",
+    "tests/e2e/**",
+    ".github/workflows/e2e-macos.yml"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "CI workflow 首次 GitHub Hosted macOS 运行仍需人工确认 WindowServer/WKWebView 可达性；PR 硬门待 nightly 稳定 2 周后开启。",
+    "macOS 原生菜单/IME 仍 DEFERRED（AXIsProcessTrusted=false）。"
+  ]
+}

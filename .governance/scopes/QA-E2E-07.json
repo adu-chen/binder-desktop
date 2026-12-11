@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-07",
+  "scope_id": "QA-E2E-07",
+  "task_id": "QA-E2E-07",
+  "task_type": "TEST_ONLY",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类指令“继续”；E2E 组继续扩展高频工作区回归，仅新增 tests/e2e spec。",
+  "scope_reason": "E2E-07 工作区切换：A/B 两个真实 workspace 通过菜单切换，验证文件树投影、dialog 队列消费、probe 三空与清理；不修改业务代码。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-07.json",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "E2E-07 只验证 workspace 切换投影；跨 workspace 的编辑态/历史迁移细项仍由后续用例覆盖。",
+    "test:governance 当前被并行 ED 修复引入的 ED 用例计数基线 685→686 阻断（非本 spec）；待 ED 更新基线后重跑。"
+  ]
+}

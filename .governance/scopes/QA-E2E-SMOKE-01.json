@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-SMOKE-01",
+  "scope_id": "QA-E2E-SMOKE-01",
+  "task_id": "QA-E2E-SMOKE-01",
+  "task_type": "TEST_ONLY",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类派单 QA-E2E-SMOKE-01（TEST_ONLY 并行 Scope）：新增 app_harness 与 sys-smoke-workspace 用例，仅修改 tests/e2e/** 与本 Scope 文件。",
+  "scope_reason": "新增 macOS 真机应用编排器（BINDER_DATA_DIR/BINDER_ACCT_STORE/BINDER_E2E_CONTROL_* 隔离）与 workspace 烟测用例；复用既有 gateway_harness 与 generate_corpus，不修改业务代码、控制文档或测试治理注册表。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-SMOKE-01.json",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "BINDER_E2E_APP_BIN 未设置时 app_harness 会按 VAL-PRE-HUMAN-SIM-01 附录 B 自动构建 E2E 版 .app（含 --features e2e-harness 与 VITE_E2E_HARNESS=1）；构建产物在 gitignore 的 src-tauri/target 下，不属交付文件。",
+    "Release 构建的网关地址校验要求 HTTPS，本地 http gateway 仅做进程级联动与门禁探针，不作为应用的 AI 网络链路；应用内真实网关联调仍属后续系统验证。",
+    "2026-12-10 收口时 governance:audit 仍红：并行会话未提交的 docs/00_core/A-CORE-X-R-06_项目技术分析报告.md 在活跃 Scope 模式下 unowned；tests/e2e 与 QA-E2E-SMOKE-01 Scope 未出现在 unowned/forbidden 列表。待该文件提交或其所属 Scope 收口后重跑。"
+  ]
+}

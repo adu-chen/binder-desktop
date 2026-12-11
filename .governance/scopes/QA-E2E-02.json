@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-02",
+  "scope_id": "QA-E2E-02",
+  "task_id": "QA-E2E-02",
+  "task_type": "TEST_ONLY",
+  "owner_module": "CORE",
+  "status": "IN_PROGRESS",
+  "governance_phase": "VALIDATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类指令：按 E2E-02 → E2E-03 → E2E-04 → E2E-05 顺序执行；CI 按推荐的 nightly/手动准入门禁推进。",
+  "scope_reason": "E2E-02：新增冷启/CSP/版本切片、401/402/403 矩阵、顺序 runner 与 macOS E2E workflow（nightly/手动，暂不设 PR 硬门）；仅测试目录与 E2E workflow，不改业务代码。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-02.json",
+    "tests/e2e/**",
+    ".github/workflows/e2e-macos.yml"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "tests/e2e 尚未登记到 .governance/test-governance.json 的发现根；CORE-01 完成前由 run_e2e.mjs 结果作为 E2E 证据。",
+    "CI workflow 在 GitHub Hosted macOS runner 上的 GUI/WKWebView 可达性未本地验证；本地已用真实 .app 验证 spec，workflow 首次运行需人工确认。",
+    "当前并行工作树的 governance:audit 仍可能被其他会话未提交文件阻断；E2E 组不代签。"
+  ]
+}

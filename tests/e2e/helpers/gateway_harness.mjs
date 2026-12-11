@@ -15,7 +15,7 @@
  *  - polls `GET /health` until `{ ok: true }`, recording `readyMs`;
  *  - captures bounded stdout/stderr (last ~200 lines / 32 KiB) and exposes
  *    `harness.logs()`;
- *  - seeds accounts, revokes sessions, injects 401/402 gate outcomes through
+ *  - seeds accounts, revokes sessions, injects 401/402/403 gate outcomes through
  *    the public HTTP API (including the admin override route);
  *  - tears everything down through the process group (SIGTERM -> SIGKILL),
  *    verifies child exit, port closure and process-group disappearance, and
@@ -1174,6 +1174,63 @@ export class GatewayHarness {
   async clearQuotaExceeded(userId) {
     return this._setDailyQuotaOverride(userId, null);
   }
+
+  async _setUserStatusOverride(userId, status) {
+    this._assertReady();
+    if (typeof userId !== "string" || !userId.trim()) {
+      throw new TypeError("userId must be a non-empty string");
+    }
+    const response = await this.request(
+      "PUT",
+      `/admin/v1/users/${encodeURIComponent(userId.trim())}/override`,
+      { token: this.adminToken, body: { status } },
+    );
+    if (response.status !== 200) {
+      throw new Error(
+        `PUT /admin/v1/users/${userId}/override status=${status} failed: HTTP ${response.status} ${preview(response.raw)}`,
+      );
+    }
+    return response.body;
+  }
+
+  /**
+   * Force `status = suspended` through the admin API. The user's token then
+   * yields HTTP 403 with `reason: "suspended"` from /gate/check (not 401/402).
+   */
+  async injectSuspended(userId) {
+    return this._setUserStatusOverride(userId, "suspended");
+  }
+
+  async injectBanned(userId) {
+    return this._setUserStatusOverride(userId, "banned");
+  }
+
+  /** Restore `status = active`; /gate/check returns 200 again (quota override is independent). */
+  async clearSuspended(userId) {
+    return this._setUserStatusOverride(userId, "active");
+  }
+
+  /**
+   * Revoke all sessions for a user through the admin API. The next gated app
+   * call with the old token yields 401 (unless a dev build auto-logs in again).
+   */
+  async revokeUserSessions(userId, reason = "e2e") {
+    this._assertReady();
+    if (typeof userId !== "string" || !userId.trim()) {
+      throw new TypeError("userId must be a non-empty string");
+    }
+    const response = await this.request(
+      "POST",
+      `/admin/v1/users/${encodeURIComponent(userId.trim())}/revoke-sessions`,
+      { token: this.adminToken, body: { reason } },
+    );
+    if (response.status !== 200) {
+      throw new Error(
+        `POST /admin/v1/users/${userId}/revoke-sessions failed: HTTP ${response.status} ${preview(response.raw)}`,
+      );
+    }
+    return response.body;
+  }
 }
 
 /** Convenience factory; see the module header for the full option surface. */
@@ -1422,12 +1479,46 @@ export async function runSelfCheck(options = {}) {
           );
           return { status: response.status, verdict: response.body.verdict };
         });
+
+        await run("suspended_403", async () => {
+          const body = await harness.injectSuspended(account.userId);
+          assert(
+            body?.override?.status === "suspended",
+            `expected status suspended, got ${preview(body)}`,
+          );
+          const response = await harness.checkGate(account.token);
+          assert(
+            response.status === 403,
+            `expected 403 for suspended user, got ${response.status}: ${preview(response.body)}`,
+          );
+          assert(
+            response.body?.reason === "suspended",
+            `expected reason "suspended", got ${preview(response.body)}`,
+          );
+          return { status: response.status, reason: response.body.reason };
+        });
+
+        await run("suspended_cleared_200", async () => {
+          const body = await harness.clearSuspended(account.userId);
+          assert(
+            body?.override?.status === "active",
+            `expected status active, got ${preview(body)}`,
+          );
+          const response = await harness.checkGate(account.token);
+          assert(
+            response.status === 200,
+            `expected 200 after clearing suspension, got ${response.status}: ${preview(response.body)}`,
+          );
+          return { status: response.status, verdict: response.body.verdict };
+        });
       } else {
         for (const name of [
           "quota_override_applied_200",
           "quota_exceeded_402",
           "quota_override_cleared_200",
           "gate_restored_200",
+          "suspended_403",
+          "suspended_cleared_200",
         ]) {
           skipped(name, "account seeding failed");
         }

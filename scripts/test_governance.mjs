@@ -7,12 +7,12 @@ import {
   statSync,
 } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = resolve(SCRIPT_DIR, '..');
-const FRONTEND_TEST_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const FRONTEND_TEST_RE = /\.(?:test|spec|e2e)\.[cm]?[jt]sx?$/;
 const MODULE_FROM_RULE_RE = /\bBR-([A-Z]+)-[A-Z]+-[0-9]+\b/g;
 const COVER_RE = /^\s*\/\/\s*covers:\s*(\S+)\s*$/gm;
 const FOCUSED_OR_SKIPPED_RE = /(?:\b(?:describe|it|test)(?:\.concurrent)?\.(?:only|skip|todo)|\b(?:xdescribe|xit|xtest))\s*\(/;
@@ -197,6 +197,7 @@ function buildAsset(root, registry, filePath, kind) {
   return {
     path: filePath,
     kind,
+    e2e: /\.e2e\.mjs$/.test(filePath),
     layer: classifyLayer(filePath, kind, registry),
     owner: testPathModules[0] ?? sourcePathModules[0] ?? coverModules[0] ?? contentModules[0] ?? null,
     modules,
@@ -469,6 +470,7 @@ export function buildRelatedTestPlan(
 ) {
   const registry = providedRegistry ?? loadTestGovernance(root).registry;
   const inventory = providedInventory ?? buildTestInventory(root, registry);
+  const e2eAssetPaths = new Set(inventory.assets.filter((asset) => asset.e2e).map((asset) => asset.path));
   const normalizedChanges = unique(changedFiles.map(normalizePath)).filter((file) => !isIgnoredChange(file, registry));
   // Rust inline tests share a file with production code. They are inventory assets, but changing
   // that file is still a production-source change and must not take the TEST_ONLY fast path.
@@ -512,13 +514,15 @@ export function buildRelatedTestPlan(
     ? expandAffectedModules([...directModules], registry)
     : [...directModules].sort();
   const selectedFrontend = new Set([...directTestPaths].filter((file) => {
-    return inventory.assets.find((asset) => asset.path === file)?.kind === 'frontend';
+    return !e2eAssetPaths.has(file)
+      && inventory.assets.find((asset) => asset.path === file)?.kind === 'frontend';
   }));
+  const selectedE2E = [...directTestPaths].filter((file) => e2eAssetPaths.has(file)).sort();
   // 控制文档与治理脚本不按 CORE 的测试文件集合扩散；它们由明确的治理自测入口负责。
   // 这避免新增治理测试后，任意治理改动被误升级为无关的前端回归。
   if (nonTestChanges.length > 0 && !governanceChanged) {
     for (const asset of inventory.assets) {
-      if (asset.kind !== 'frontend') continue;
+      if (asset.kind !== 'frontend' || e2eAssetPaths.has(asset.path)) continue;
       if (asset.modules.some((module) => affectedModules.includes(module))) selectedFrontend.add(asset.path);
     }
   }
@@ -549,6 +553,17 @@ export function buildRelatedTestPlan(
       `运行 ${affectedModules.join(', ') || '直接变更'} 的相关前端测试`,
     ));
   }
+  if (selectedE2E.length > 0) {
+    const only = selectedE2E
+      .map((file) => basename(file).replace(/\.e2e\.mjs$/, ''))
+      .join(',');
+    commands.push(command(
+      'e2e-related',
+      'node',
+      ['tests/e2e/run_e2e.mjs', `--only=${only}`],
+      `运行 ${selectedE2E.length} 条 E2E spec（node runner，不经 vitest）`,
+    ));
+  }
   if (typescriptChanged) {
     commands.push(command('typescript', 'npx', ['tsc', '--noEmit'], 'TypeScript 业务源文件发生变化'));
   }
@@ -573,6 +588,7 @@ export function buildRelatedTestPlan(
     affected_modules: affectedModules,
     direct_tests: [...directTestPaths].sort(),
     selected_frontend_tests: [...selectedFrontend].sort(),
+    selected_e2e_tests: selectedE2E,
     full_frontend: frontendFull,
     full_rust: rustFull,
     unmapped_executable: unmappedExecutable,

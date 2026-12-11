@@ -53,7 +53,8 @@
     "frontend_roots": [
       "src",
       "scripts",
-      "site"
+      "site",
+      "tests/e2e"
     ],
     "rust_source_root": "src-tauri/src",
     "rust_integration_root": "src-tauri/tests",
@@ -141,7 +142,8 @@
     {
       "layer": "integration",
       "globs": [
-        "src-tauri/tests/**/*.rs"
+        "src-tauri/tests/**/*.rs",
+        "tests/e2e/specs/**/*.e2e.mjs"
       ]
     },
     {
@@ -191,13 +193,14 @@
         "docs/research/**"
       ],
       "test_globs": [
-        "scripts/**/*.test.mjs"
+        "scripts/**/*.test.mjs",
+        "tests/e2e/specs/**/*.e2e.mjs"
       ],
       "downstream": [],
-      "baseline_frontend_test_files": 2,
-      "target_frontend_test_files": 2,
+      "baseline_frontend_test_files": 10,
+      "target_frontend_test_files": 10,
       "requires_rust_on_related": false,
-      "frontend_test_budget_note": "W-05 发布签名脚本新增 node:test 套件 scripts/release_macos.test.mjs（CORE 治理域），预算 1→2"
+      "frontend_test_budget_note": "QA-E2E-05/CORE-01：tests/e2e 的 5 条 .e2e.mjs 登记为 integration 层测试资产，CORE 预算 2→7；QA-E2E-06 formats-open 7→8；QA-E2E-07 ws-switch 8→9；QA-E2E-08 shell-palette-shortcuts 9→10；E2E spec 由 node runner 执行，不进入 vitest 选择"
     },
     {
       "code": "SYS",

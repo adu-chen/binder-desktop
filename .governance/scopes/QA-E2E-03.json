@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "QA-E2E-03",
+  "scope_id": "QA-E2E-03",
+  "task_id": "QA-E2E-03",
+  "task_type": "CODE_CHANGE_MINOR",
+  "owner_module": "SYS",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-10",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-10 人类明确授权：在 E2E-03 因编辑器输入阻塞时，允许 E2E 组只修改 test-only 的 src/services/e2eProbe.ts（key/insertText）及其单测，不改变业务逻辑。",
+  "scope_reason": "E2E-03 Slice B：为测试控制桥补齐 key/insertText 操作，使真实 CodeMirror/ProseMirror 进入脏态并可触发保存冲突；同步补 E2E 编辑/冲突/移除切片。仅测试钩子与测试资产。",
+  "allowed_files": [
+    ".governance/scopes/QA-E2E-03.json",
+    "src/services/e2eProbe.ts",
+    "src/services/systemRuntime.test.ts",
+    "tests/e2e/**"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "HTML 保存冲突已能检测且不静默覆盖，但当前 HTML 宿主没有“覆盖/重载”按钮；E2E 切片关闭时显式放弃草稿，覆盖裁决待 ED/FE 产品能力补齐。",
+    "e2eProbe 的 key/insertText 为 test-only（仅 VITE_E2E_HARNESS=1 构建加载）；生产构建不得包含。"
+  ]
+}

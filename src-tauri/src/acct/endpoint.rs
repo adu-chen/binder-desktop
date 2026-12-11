@@ -21,7 +21,11 @@ pub(crate) fn dev_auth_enabled() -> bool {
     let env_flag = std::env::var("BINDER_DEV_AUTH")
         .map(|value| value == "1")
         .unwrap_or(false);
-    dev_auth_allowed(cfg!(debug_assertions), env_flag, false)
+    // E2E-04：e2e-harness 构建是本地、未签名的测试产物；只在该编译特性下允许
+    // BINDER_GW_URL 指向 127.0.0.1 的 dev gateway。正式 Release 不带该 feature，
+    // 仍走下面的 HTTPS/非回环生产校验。
+    let e2e_fixture = cfg!(feature = "e2e-harness");
+    dev_auth_allowed(cfg!(debug_assertions), env_flag, e2e_fixture)
 }
 
 fn insecure_gateway(message: &str) -> IpcError {
@@ -162,6 +166,17 @@ mod tests {
             "Debug + 显式开关才允许"
         );
         assert!(dev_auth_allowed(true, false, true), "测试隔离网关视为 dev");
+    }
+
+    #[cfg(feature = "e2e-harness")]
+    #[test]
+    fn e2e_harness_feature_treats_gateway_as_dev_fixture() {
+        assert_eq!(
+            std::env::var("BINDER_DEV_AUTH").ok().as_deref(),
+            None,
+            "该用例验证特性本身，不应依赖 BINDER_DEV_AUTH"
+        );
+        assert!(dev_auth_enabled(), "e2e-harness 构建必须允许本地 dev gateway");
     }
 
     #[test]

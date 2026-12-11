@@ -2839,4 +2839,105 @@ describe("SYS-E2E-PREP-01: e2eProbe", () => {
     expect(probe.errors).toHaveLength(0);
     expect(probe.rejections).toHaveLength(0);
   });
+
+  it("SYS-E2E-BRIDGE-01: wires e2e:command bridge, signals ready, and executes DOM/dialog/probe commands", async () => {
+    let commandHandler: ((event: { payload: { id: string; op: string; args?: Record<string, unknown> } }) => Promise<void> | void) | null = null;
+    const invoked: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+    const unlistenSpy = vi.fn();
+
+    const input = document.createElement("input");
+    input.id = "e2e-bridge-input";
+    const btn = document.createElement("button");
+    btn.id = "e2e-bridge-btn";
+    btn.textContent = "提交";
+    const clicked = vi.fn();
+    const keydowns: KeyboardEvent[] = [];
+    const windowKeydowns: KeyboardEvent[] = [];
+    const onWindowKeydown = (event: KeyboardEvent) => windowKeydowns.push(event);
+    btn.addEventListener("click", clicked);
+    input.addEventListener("keydown", (event) => keydowns.push(event));
+    window.addEventListener("keydown", onWindowKeydown);
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.id = "e2e-bridge-checkbox";
+    document.body.append(input, btn, checkbox);
+
+    try {
+      installE2eHarnessProbe(globalThis as unknown as Parameters<typeof installE2eHarnessProbe>[0], {
+        listen: async (_event, handler) => {
+          commandHandler = handler;
+          return unlistenSpy;
+        },
+        invoke: async (cmd, args) => {
+          invoked.push({ cmd, args });
+          return undefined;
+        },
+      });
+
+      await vi.waitFor(() => {
+        expect(invoked.some((c) => c.cmd === "e2e_bridge_ready")).toBe(true);
+      });
+      expect(commandHandler).not.toBeNull();
+
+      await commandHandler!({ payload: { id: "e2e-1", op: "ping" } });
+      await commandHandler!({ payload: { id: "e2e-2", op: "pushDialogPath", args: { path: "/tmp/ws-1" } } });
+      await commandHandler!({ payload: { id: "e2e-3", op: "type", args: { selector: "#e2e-bridge-input", text: "hello" } } });
+      await commandHandler!({ payload: { id: "e2e-4", op: "click", args: { selector: "#e2e-bridge-btn" } } });
+      await commandHandler!({ payload: { id: "e2e-5", op: "query", args: { selector: "#e2e-bridge-btn" } } });
+      await commandHandler!({ payload: { id: "e2e-6", op: "unknownOp" } });
+      await commandHandler!({
+        payload: { id: "e2e-7", op: "insertText", args: { selector: "#e2e-bridge-input", text: "world", clear: true } },
+      });
+      await commandHandler!({
+        payload: { id: "e2e-8", op: "key", args: { selector: "#e2e-bridge-input", key: "s", modifiers: ["meta"] } },
+      });
+      await commandHandler!({
+        payload: { id: "e2e-9", op: "key", args: { key: "Escape", global: true } },
+      });
+      await commandHandler!({
+        payload: { id: "e2e-10", op: "setChecked", args: { selector: "#e2e-bridge-checkbox", checked: true } },
+      });
+
+      const responses = invoked
+        .filter((c) => c.cmd === "e2e_bridge_response")
+        .map((c) => c.args?.response as { id: string; ok: boolean; result?: Record<string, unknown>; error?: { code: string } });
+
+      expect(responses.find((r) => r.id === "e2e-1")).toMatchObject({ ok: true, result: { pong: true } });
+      expect(responses.find((r) => r.id === "e2e-2")).toMatchObject({ ok: true, result: { queueLength: 1 } });
+      expect((globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: string[] }).__BINDER_E2E_DIALOG_QUEUE__).toEqual(["/tmp/ws-1"]);
+      expect(responses.find((r) => r.id === "e2e-3")).toMatchObject({ ok: true, result: { typed: true, value: "hello" } });
+      expect(responses.find((r) => r.id === "e2e-4")).toMatchObject({ ok: true, result: { clicked: true, text: "提交" } });
+      expect(clicked).toHaveBeenCalledTimes(1);
+      expect(responses.find((r) => r.id === "e2e-5")).toMatchObject({ ok: true, result: { count: 1 } });
+      expect(responses.find((r) => r.id === "e2e-6")).toMatchObject({ ok: false, error: { code: "E2E_UNSUPPORTED_OP" } });
+      expect(responses.find((r) => r.id === "e2e-7")).toMatchObject({
+        ok: true,
+        result: { inserted: true, method: "native-input", value: "world" },
+      });
+      expect(responses.find((r) => r.id === "e2e-8")).toMatchObject({
+        ok: true,
+        result: { dispatched: true, key: "s", code: "KeyS" },
+      });
+      expect(keydowns).toHaveLength(1);
+      expect(keydowns[0]).toMatchObject({ key: "s", metaKey: true, ctrlKey: false });
+      expect(responses.find((r) => r.id === "e2e-9")).toMatchObject({
+        ok: true,
+        result: { dispatched: true, key: "Escape", target: "window" },
+      });
+      expect(windowKeydowns.some((event) => event.key === "Escape")).toBe(true);
+      expect(responses.find((r) => r.id === "e2e-10")).toMatchObject({
+        ok: true,
+        result: { checked: true },
+      });
+      expect(checkbox.checked).toBe(true);
+    } finally {
+      delete (globalThis as { __BINDER_E2E_DIALOG_QUEUE__?: string[] }).__BINDER_E2E_DIALOG_QUEUE__;
+      window.removeEventListener("keydown", onWindowKeydown);
+      input.remove();
+      btn.remove();
+      checkbox.remove();
+    }
+  });
+
+
 });
